@@ -1,6 +1,6 @@
 ---
 name: qualityprobe-cli
-description: 当开发任务需要把功能需求转成测试、检查漏测条目，或按设计章节审核测试证据时使用。指导选择固定示例、属性测试和集成测试，运行项目的 Bazel/Rust 用例，在消费项目的 .ai/ 生成规格清单与可离线复核的覆盖证据。
+description: 为开发中的功能需求编写验收测试，或按设计章节审核漏测、失败和证据漂移时使用。根据业务行为选择示例、属性或集成测试，通过包内 CLI 将 Markdown 规格关联到具名 Bazel/Rust 用例，在消费项目的 .ai/ 生成可复核的覆盖报告所需证据。
 ---
 
 # Qualityprobe CLI
@@ -25,7 +25,24 @@ description: 当开发任务需要把功能需求转成测试、检查漏测条�
 
 ## 在消费项目中验收
 
-从待测项目的根目录开始。先找到该项目已确认的 Markdown 设计和现有测试。`probe` 取本 skill 安装目录下 `bin/qualityprobe-cli` 的绝对路径，`design` 取项目实际采用的设计文件或目录。发布的二进制面向 Linux x86_64 GNU，glibc 2.34 或更新版本。
+从待测项目的根目录开始，将 `design` 设为该项目已确认的 Markdown 文件或设计目录。以下命令使用安装包内的 CLI。Linux 与 WSL 可用启动器自动选择 `assets/linux-x86_64/` 或 `assets/linux-aarch64/` 下的二进制。
+
+```sh
+probe="$HOME/.codex/skills/qualityprobe-cli/bin/qualityprobe-cli"
+```
+
+Windows PowerShell 按操作系统架构选择包内的 `.exe`。后续命令用 `& $probe` 调用，例如 `& $probe verify --design $design`。
+
+```powershell
+$arch = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
+    'X64'   { 'x86_64' }
+    'Arm64' { 'aarch64' }
+    default { throw "需要 x64 或 ARM64 Windows" }
+}
+$probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe-cli.exe"
+```
+
+如果 skill 安装在其他位置，将上述路径的前缀改为实际安装目录。
 
 ```sh
 "$probe" specs export "$design" --output .ai/specs.tsv

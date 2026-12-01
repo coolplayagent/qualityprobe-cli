@@ -124,7 +124,7 @@ jobs:
           check_asset linux-x86_64/qualityprobe-cli 'ELF 64-bit.*x86-64'
           check_asset linux-aarch64/qualityprobe-cli 'ELF 64-bit.*aarch64'
           check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
-          check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*Aarch64'
+          check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
           probe="$skill/bin/qualityprobe-cli"
           "$probe" specs export docs/specs --output .ai/specs.tsv
           cp tests/acceptance/plan.tsv .ai/plan.tsv

@@ -16,13 +16,13 @@
   </style>
 </head>
 <body><main>
-  <small>@TAG@ · Linux x86_64 GNU</small>
+  <small>@TAG@ · Linux 与 Windows · x86_64 / ARM64</small>
   <h1>qualityprobe-cli</h1>
   <p>从项目的功能设计生成规格清单，运行 Bazel/Rust 测试，按需求章节查看通过、失败和漏测条目。</p>
   <nav><a class="button" href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-@TAG@.tar.gz">下载 skill 包</a>
        <a href="https://github.com/@REPO@/releases/tag/@TAG@">版本与校验和</a></nav>
   <h2>在自己的项目中使用</h2>
-  <p>解压 skill，将 <code>probe</code> 设为包内 <code>bin/qualityprobe-cli</code> 的绝对路径，将 <code>design</code> 设为项目的 Markdown 设计源。从项目根目录运行：</p>
+  <p>将 skill 包解压到 <code>~/.codex/skills/</code>。Linux 把 <code>probe</code> 设为安装目录内 <code>bin/qualityprobe-cli</code> 的绝对路径。Windows 从 <code>assets/windows-x86_64/</code> 或 <code>assets/windows-aarch64/</code> 运行 <code>qualityprobe-cli.exe</code>。以下为 Linux 用法，<code>design</code> 指向当前项目的 Markdown 设计源。</p>
   <pre><code>"$probe" specs export "$design" --output .ai/specs.tsv
 # 将规格编号和项目测试名写入 .ai/plan.tsv
 "$probe" verify --design "$design"
