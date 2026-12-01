@@ -209,6 +209,15 @@ fn read_table(
 
 pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, String> {
     let mut specs = Vec::new();
+    // The Markdown parser can split a CRLF HTML marker into extra events.
+    // Keep its offsets and the source slice used for each table on the same text.
+    let normalized;
+    let text = if text.contains("\r\n") {
+        normalized = text.replace("\r\n", "\n");
+        normalized.as_str()
+    } else {
+        text
+    };
     let mut headings: Vec<(usize, String)> = Vec::new();
     let mut events = Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter();
     let mut marked = false;
@@ -281,6 +290,9 @@ mod tests {
         let text =
             format!("# Product\n## First\n{TABLE}\n~~~markdown\n{TABLE}\n~~~\n## Second\n{TABLE}");
         let specs = parse_document("nested/spec.md", &text).unwrap();
+        let windows_text = text.replace('\n', "\r\n");
+        let windows_specs = parse_document("nested/spec.md", &windows_text).unwrap();
+        assert_eq!(export(&specs).unwrap(), export(&windows_specs).unwrap());
         assert_eq!(specs.len(), 2);
         assert_eq!(
             fields(&specs[0]).unwrap(),
