@@ -23,7 +23,7 @@ pub enum Destination<'a> {
 struct Recording {
     dir: PathBuf,
     project_index: Option<PathBuf>,
-    log_prefix: PathBuf,
+    log_prefix: String,
     rows: Vec<(String, String)>,
 }
 
@@ -34,7 +34,7 @@ impl Recording {
                 fs::create_dir(path).map_err(|e| {
                     format!("could not create new run directory {}: {e}", path.display())
                 })?;
-                (path.to_owned(), None, PathBuf::new())
+                (path.to_owned(), None, String::new())
             }
             Destination::Project(path) => {
                 let runs = path.join("runs");
@@ -44,8 +44,11 @@ impl Recording {
                     .tempdir_in(&runs)
                     .map_err(|e| format!("{}: {e}", runs.display()))?
                     .keep();
-                let name = dir.file_name().ok_or("missing run directory name")?;
-                let prefix = Path::new("runs").join(name);
+                let name = dir
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .ok_or("invalid run directory name")?;
+                let prefix = format!("runs/{name}/");
                 (dir, Some(path.join("evidence.tsv")), prefix)
             }
         };
@@ -84,19 +87,20 @@ impl Recording {
         Ok(())
     }
 
-    fn render(&self, prefix: &Path) -> String {
+    fn render(&self, prefix: &str) -> String {
         let mut tsv = format!("{EVIDENCE_HEADER}\n");
         for (fields, log) in &self.rows {
             tsv.push_str(fields);
             tsv.push('\t');
-            tsv.push_str(&prefix.join(log).to_string_lossy());
+            tsv.push_str(prefix);
+            tsv.push_str(log);
             tsv.push('\n');
         }
         tsv
     }
 
     fn finish(self) -> Result<(), String> {
-        write_atomic(&self.dir.join("evidence.tsv"), &self.render(Path::new("")))?;
+        write_atomic(&self.dir.join("evidence.tsv"), &self.render(""))?;
         if let Some(index) = &self.project_index {
             write_atomic(index, &self.render(&self.log_prefix))?;
         }
@@ -135,7 +139,7 @@ pub fn verify(
         };
         if let (Some(r), Some(log)) = (&mut recording, path.as_deref()) {
             r.append(spec, binding, *outcome, log)?;
-            return Ok((*outcome, Some(r.log_prefix.join(log).display().to_string())));
+            return Ok((*outcome, Some(format!("{}{log}", r.log_prefix))));
         }
         Ok((*outcome, path.clone()))
     })?;

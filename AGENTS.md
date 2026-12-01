@@ -18,7 +18,7 @@
 - `wiki/` 保存从来源整理出的知识页，写作时维护相关页之间的链接。
 - `docs/` 保存开发者使用的功能规格、架构设计与验收约定。
 - `skills/qualityprobe-cli/` 是发布源目录，入口为 `SKILL.md`。
-- GitHub Actions 在版本发布时将 skill 包和验收材料上传到 GitHub Releases，并部署同版本的 GitHub Pages。解压后的目录名为 `qualityprobe-cli`。
+- 发布逻辑必须定义在仓库的 `.github/workflows/release.yml`。由 GitHub Actions 构建并验收 Linux 和 Windows 的 x86_64、ARM64 二进制，将四个平台打入同一 skill 包，上传 GitHub Release 和验收材料，再部署同版本的 GitHub Pages。解压后的目录名为 `qualityprobe-cli`。
 
 ## Wiki rules
 

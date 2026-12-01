@@ -6,23 +6,52 @@ exports_files(["Cargo.toml", "Cargo.lock", "LICENSE"])
 
 pkg_files(
     name = "skill_contents",
-    srcs = glob(["skills/qualityprobe-cli/**"]),
+    srcs = glob(["skills/qualityprobe-cli/**"], exclude = ["skills/qualityprobe-cli/bin/**"]),
     strip_prefix = strip_prefix.from_root("skills/qualityprobe-cli"),
 )
 
 pkg_files(
-    name = "installed_cli",
-    srcs = ["//src/qualityprobe:qualityprobe-cli"],
+    name = "linux_launcher",
+    srcs = ["skills/qualityprobe-cli/bin/qualityprobe-cli"],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "bin",
 )
 
+pkg_files(
+    name = "release_assets",
+    srcs = [
+        "release-inputs/linux-aarch64/qualityprobe-cli",
+        "release-inputs/linux-x86_64/qualityprobe-cli",
+        "release-inputs/windows-aarch64/qualityprobe-cli.exe",
+        "release-inputs/windows-x86_64/qualityprobe-cli.exe",
+    ],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "assets",
+    strip_prefix = strip_prefix.from_root("release-inputs"),
+    tags = ["manual"],
+)
+
 pkg_tar(
     name = "skill_archive",
-    srcs = [":installed_cli", ":skill_contents", "LICENSE"],
+    srcs = [":release_assets", ":linux_launcher", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
-    mode = "0644",
-    out = "qualityprobe-cli-v0.3.0.tar.gz",
+    out = "qualityprobe-cli-v0.4.0.tar.gz",
+    package_dir = "qualityprobe-cli",
+    tags = ["manual"],
+)
+
+pkg_files(
+    name = "host_cli",
+    srcs = ["//src/qualityprobe:qualityprobe-cli"],
+    attributes = pkg_attributes(mode = "0755"),
+    prefix = "assets/linux-x86_64",
+    target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
+)
+
+pkg_tar(
+    name = "host_skill_archive",
+    srcs = [":host_cli", ":linux_launcher", ":skill_contents", "LICENSE"],
+    extension = "tar.gz",
     package_dir = "qualityprobe-cli",
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
 )
@@ -31,8 +60,8 @@ rust_test(
     name = "installed_skill_test",
     size = "small",
     srcs = ["tests/bazel/installed_skill.rs"],
-    data = [":skill_archive"] + glob(["tests/fixtures/coverage/**"]),
+    data = [":host_skill_archive"] + glob(["tests/fixtures/coverage/**"]),
     edition = "2021",
-    rustc_env = {"QUALITYPROBE_ARCHIVE": "$(rootpath :skill_archive)"},
+    rustc_env = {"QUALITYPROBE_ARCHIVE": "$(rootpath :host_skill_archive)"},
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
 )

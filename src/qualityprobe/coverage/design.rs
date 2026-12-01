@@ -86,9 +86,10 @@ pub fn load(root: &Path) -> Result<Vec<Specification>, String> {
             .ok()
             .and_then(Path::to_str)
             .filter(|p| !p.chars().any(char::is_control))
-            .ok_or("invalid source path")?;
+            .ok_or("invalid source path")?
+            .replace(std::path::MAIN_SEPARATOR, "/");
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        specs.extend(parse_document(name, &text).map_err(|e| format!("{name}: {e}"))?);
+        specs.extend(parse_document(&name, &text).map_err(|e| format!("{name}: {e}"))?);
     }
     index(&specs)?;
     Ok(specs)

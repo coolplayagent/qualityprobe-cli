@@ -2,3 +2,4 @@
 /target/
 /.bazelrc.local
 /.ai/
+/release-inputs/

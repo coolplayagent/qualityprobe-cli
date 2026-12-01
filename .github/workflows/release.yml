@@ -1,6 +1,7 @@
 name: Release skill and Pages
 
 on:
+  workflow_dispatch:
   push:
     tags: ['v*.*.*']
 
@@ -8,11 +9,82 @@ permissions:
   contents: read
 
 concurrency:
-  group: qualityprobe-release
+  group: qualityprobe-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  runtime:
+    name: Build and test ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x86_64, runner: ubuntu-22.04, suffix: ''}
+          - {platform: linux-aarch64, runner: ubuntu-22.04-arm, suffix: ''}
+          - {platform: windows-x86_64, runner: windows-2022, suffix: '.exe', bazel_arch: x86_64}
+          - {platform: windows-aarch64, runner: windows-11-arm, suffix: '.exe', bazel_arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        if: runner.os == 'Linux'
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - name: Install pinned native Windows Bazel
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content .bazelversion -Raw).Trim()
+          $file = "bazel-$version-windows-${{ matrix.bazel_arch }}.exe"
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP/native-bazel"
+          gh release download $version -R bazelbuild/bazel -p $file -p "$file.sha256" -D $dir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = ((Get-Content "$dir/$file.sha256") -split '\s+')[0]
+          if ((Get-FileHash "$dir/$file").Hash -ne $expected) { throw "Bazel checksum mismatch" }
+          Move-Item "$dir/$file" "$dir/bazel.exe"
+          "$dir" >> $env:GITHUB_PATH
+          "startup --output_user_root=C:/b" | Set-Content .bazelrc.local
+      - name: Build the CLI and run it on its target platform
+        shell: pwsh
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BINARY: qualityprobe-cli${{ matrix.suffix }}
+        run: |
+          "build -c opt" | Add-Content .bazelrc.local
+          bazel build //src/qualityprobe:qualityprobe-cli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $bin = bazel info bazel-bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $dir = New-Item -ItemType Directory -Force "release-inputs/$env:PLATFORM"
+          $probe = "$dir/$env:BINARY"
+          Copy-Item "$bin/src/qualityprobe/$env:BINARY" $probe
+          $fixture = "tests/fixtures/coverage"
+          & $probe specs export $fixture --output .ai/specs.tsv
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $probe specs check $fixture "$fixture/specs.tsv"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = & $probe coverage .ai/specs.tsv "$fixture/evidence.tsv" --design $fixture --plan "$fixture/plan.tsv"
+          if ($LASTEXITCODE -ne 1 -or $report[0] -ne "Coverage: 1/2") { throw "Unexpected fixture coverage: $report" }
+          Get-Content "$fixture/plan.tsv" -TotalCount 2 | Set-Content -Encoding utf8NoBOM .ai/plan.tsv
+          $live = & $probe verify --design $fixture
+          if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2") { throw "Native test execution failed: $live" }
+          $replay = & $probe coverage --design $fixture
+          if ($LASTEXITCODE -ne 1 -or (Compare-Object $live $replay -SyncWindow 0)) { throw "Native evidence replay differs" }
+          exit 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.platform }}
+          path: release-inputs/${{ matrix.platform }}/qualityprobe-cli${{ matrix.suffix }}
+          if-no-files-found: error
+
   publish:
+    needs: runtime
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     permissions:
@@ -25,20 +97,35 @@ jobs:
         with:
           bazelisk-cache: true
           repository-cache: true
-      - name: Test, build and verify the installed skill
+      - uses: actions/download-artifact@v8
+        with:
+          path: release-inputs
+      - name: Package all four binaries and verify the extracted skill
         run: |
           set -euo pipefail
-          tag="$GITHUB_REF_NAME"
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
-          [[ "$tag" == "v$version" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          printf 'build --compilation_mode=opt\n' > .bazelrc.local
+          tag="v$version"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
+          printf 'build -c opt\n' > .bazelrc.local
           bazel test //...
           bazel build //:skill_archive
           mkdir -p "$RUNNER_TEMP/release" "$RUNNER_TEMP/installed"
           archive="qualityprobe-cli-$tag.tar.gz"
           cp "bazel-bin/$archive" "$RUNNER_TEMP/release/"
           tar -xzf "$RUNNER_TEMP/release/$archive" -C "$RUNNER_TEMP/installed"
-          probe="$RUNNER_TEMP/installed/qualityprobe-cli/bin/qualityprobe-cli"
+          skill="$RUNNER_TEMP/installed/qualityprobe-cli"
+          check_asset() {
+            local binary="$skill/assets/$1"
+            test -x "$binary"
+            cmp "$binary" "release-inputs/$1"
+            file -b "$binary" | grep -Ei "$2"
+          }
+          check_asset linux-x86_64/qualityprobe-cli 'ELF 64-bit.*x86-64'
+          check_asset linux-aarch64/qualityprobe-cli 'ELF 64-bit.*aarch64'
+          check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
+          check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*Aarch64'
+          probe="$skill/bin/qualityprobe-cli"
           "$probe" specs export docs/specs --output .ai/specs.tsv
           cp tests/acceptance/plan.tsv .ai/plan.tsv
           "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
@@ -50,9 +137,11 @@ jobs:
           sed -e "s|@TAG@|$tag|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" site/index.html > "$RUNNER_TEMP/pages/index.html"
           cp .ai/report.txt "$RUNNER_TEMP/pages/report.txt"
       - uses: actions/upload-pages-artifact@v5
+        if: github.ref_type == 'tag'
         with:
           path: ${{ runner.temp }}/pages
       - name: Publish versioned release
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -67,6 +156,7 @@ jobs:
           fi
 
   pages:
+    if: github.ref_type == 'tag'
     needs: publish
     runs-on: ubuntu-latest
     permissions:
