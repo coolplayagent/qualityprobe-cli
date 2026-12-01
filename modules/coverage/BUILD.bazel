@@ -1,0 +1,15 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "coverage",
+    srcs = glob(["src/*.rs"]),
+    crate_root = "src/lib.rs",
+    edition = "2021",
+    visibility = ["//cli:__pkg__"],
+)
+
+rust_test(
+    name = "coverage_tests",
+    crate = ":coverage",
+    deps = ["@crates//:proptest"],
+)

@@ -1,0 +1,16 @@
+[package]
+name = "qualityprobe-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "coverage"
+path = "modules/coverage/src/lib.rs"
+
+[[bin]]
+name = "qualityprobe-cli"
+path = "cli/main.rs"
+
+[dev-dependencies]
+proptest = { version = "1.9", default-features = false, features = ["std"] }

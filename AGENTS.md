@@ -14,12 +14,12 @@
 
 ## How this folder works
 
-- §raw/§ 保存原始来源，放入后永不编辑。补充材料另建文件。
-- §wiki/§ 保存从来源整理出的知识页，写作时维护相关页之间的链接。
-- §docs/§ 保存开发者使用的功能规格、架构设计与验收约定。
-- §skills/qualityprobe-cli/§ 是发布源目录，入口为 §SKILL.md§。
-- §output/§ 保存基于 wiki 产出的完成品。优先交付 §qualityprobe-cli-vxxx.tar.gz§，解压后目录名为 §qualityprobe-cli§。
+- `raw/` 保存原始来源，放入后永不编辑。补充材料另建文件。
+- `wiki/` 保存从来源整理出的知识页，写作时维护相关页之间的链接。
+- `docs/` 保存开发者使用的功能规格、架构设计与验收约定。
+- `skills/qualityprobe-cli/` 是发布源目录，入口为 `SKILL.md`。
+- `output/` 保存基于 wiki 产出的完成品。优先交付 `qualityprobe-cli-vxxx.tar.gz`，解压后目录名为 `qualityprobe-cli`。
 
 ## Wiki rules
 
-一页一个想法。用 §[[页面名]]§ 互链。§wiki/index.md§ 用一行链接和简介登记每个页面。增删页面或改名时同步更新索引与引用。
+一页一个想法。用 `[[页面名]]` 互链。`wiki/index.md` 用一行链接和简介登记每个页面。增删页面或改名时同步更新索引与引用。
