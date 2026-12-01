@@ -18,7 +18,7 @@
 - `wiki/` 保存从来源整理出的知识页，写作时维护相关页之间的链接。
 - `docs/` 保存开发者使用的功能规格、架构设计与验收约定。
 - `skills/qualityprobe-cli/` 是发布源目录，入口为 `SKILL.md`。
-- `output/` 保存基于 wiki 产出的完成品。优先交付 `qualityprobe-cli-vxxx.tar.gz`，解压后目录名为 `qualityprobe-cli`。
+- GitHub Actions 在版本发布时将 skill 包和验收材料上传到 GitHub Releases，并部署同版本的 GitHub Pages。解压后的目录名为 `qualityprobe-cli`。
 
 ## Wiki rules
 

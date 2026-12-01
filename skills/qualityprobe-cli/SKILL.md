@@ -1,6 +1,6 @@
 ---
 name: qualityprobe-cli
-description: 在开发阶段从功能设计 spec 派生验收条款，指导 LLM 编写固定示例、属性或集成测试，运行 Rust 测试并按原文章节复核覆盖、失败反例与缺失证据。
+description: 当开发任务需要把功能需求转成测试、检查漏测条目，或按设计章节审核测试证据时使用。指导选择固定示例、属性测试和集成测试，运行项目的 Bazel/Rust 用例，在消费项目的 .ai/ 生成规格清单与可离线复核的覆盖证据。
 ---
 
 # Qualityprobe CLI
@@ -9,7 +9,7 @@ description: 在开发阶段从功能设计 spec 派生验收条款，指导 LLM
 
 ## 从设计到断言
 
-在设计文档对应章节放置需求表，字段为「编号、模块、功能描述」。将 `<!-- qualityprobe:requirements -->` 单独写在表格前一段。目录模式递归读取所有 `*.spec.md`，也可指定单个 Markdown 文件。格式见[示例设计](examples/design/coverage.spec.md)。
+在设计文档对应章节放置需求表，字段为「编号、模块、功能描述」。将 `<!-- qualityprobe:requirements -->` 单独写在表格前一段。目录模式递归读取所有 `*.spec.md`，也可指定单个 Markdown 文件。需求表中的编号在设计基线内保持唯一。
 
 从已确认的设计生成 `specs.tsv`。先复核原文中的前置条件、边界和异常是否已进入需求表。CLI 逐字段校对表内条目；自然语言约束的完备性由需求评审确认。修改原始设计后再生成清单。
 
@@ -23,25 +23,22 @@ description: 在开发阶段从功能设计 spec 派生验收条款，指导 LLM
 
 用四列 `plan.tsv` 将规格编号、方法、具体 Bazel 测试目标和完整 Rust 用例名关联起来。一条规格可绑定多个必需测试；共享用例可以绑定多条规格。测试数据、预期值和断言名称必须与规格内容相符。多 agent 协作时，可由一个 agent 从原文设计用例，另一个检查断言与执行证据是否足以支撑结论。
 
-## 运行与复核
+## 在消费项目中验收
 
-从消费项目的根目录运行。`probe` 指向已安装的二进制，`design` 指向原始设计目录。这里采用 Linux x86_64 GNU，glibc 2.34 或更新版本。
-
-```sh
-probe=/path/to/qualityprobe-cli/bin/qualityprobe-cli
-design=docs/specs
-"$probe" specs export "$design" > specs.tsv
-"$probe" specs check "$design" specs.tsv
-"$probe" verify specs.tsv plan.tsv --design "$design" --run-dir run-001
-"$probe" coverage specs.tsv run-001/evidence.tsv --design "$design" --plan plan.tsv
-```
-
-`verify` 需要项目正常使用的 Bazel 和采用 Rust libtest 的测试目标。它逐个运行精确命名的用例，生成计划快照、逐项证据与原始测试输出。选择新的运行目录以保留历史记录。`coverage` 读取设计、计划和日志，可在没有 Bazel 的机器上复核。每条记录可按文档、章节、编号、模块、功能描述定位，再沿测试名和日志路径查看依据。
-
-在解压后的 skill 目录直接运行以下命令可复核随包样本。A 有真实属性测试记录，B 在计划中尚无证据，预期 `Coverage: 1/2`、`MISSING B`、退出码 1。
+从待测项目的根目录开始。先找到该项目已确认的 Markdown 设计和现有测试。`probe` 取本 skill 安装目录下 `bin/qualityprobe-cli` 的绝对路径，`design` 取项目实际采用的设计文件或目录。发布的二进制面向 Linux x86_64 GNU，glibc 2.34 或更新版本。
 
 ```sh
-./bin/qualityprobe-cli coverage examples/specs.tsv examples/evidence.tsv
+"$probe" specs export "$design" --output .ai/specs.tsv
+"$probe" specs check "$design" .ai/specs.tsv
 ```
 
-全部覆盖返回 0，存在失败或缺失返回 1，输入漂移、日志不符或工具错误返回 2。失败优先于缺失。汇报时同时给出分数、失败或缺失的编号、对应章节与日志。旧版手工 TSV 仍可用于简单汇总。
+根据生成的编号和项目真实用例编写 `.ai/plan.tsv`。表头依次为 `spec_id`、`method`、`target`、`assertion`，用制表符分隔。已有经确认的计划时先核对并复用。计划中的每项都应能在项目内定位到具体目标与测试函数。
+
+```sh
+"$probe" verify --design "$design"
+"$probe" coverage --design "$design"
+```
+
+`verify` 运行计划中的测试，将本次完整执行的结果写入 `.ai/evidence.tsv`，同时在 `.ai/runs/` 保留计划、证据和日志。`coverage` 从同一项目读取 `.ai/specs.tsv`、`.ai/plan.tsv` 和 `.ai/evidence.tsv`，可以离线复核。
+
+全部覆盖返回 0，存在失败或缺失返回 1，输入漂移、日志不符或工具错误返回 2。遇到 2 时先处理本次错误，顶层证据仍对应上次完整执行。向用户报告覆盖分数、失败或缺失的规格编号、原文章节及对应日志。

@@ -13,3 +13,4 @@ COV-03	integration	//:installed_skill_test	legacy_coverage_handles_complete_fail
 AUD-01	integration	//:installed_skill_test	coverage_checks_archived_evidence_against_the_plan_design_and_log
 AUD-01	integration	//:installed_skill_test	archive_runs_outside_the_repository
 DIST-01	integration	//:installed_skill_test	archive_runs_outside_the_repository
+WORK-01	integration	//:installed_skill_test	project_run_publishes_evidence_and_preserves_completed_history

@@ -1,6 +1,6 @@
 use coverage::application::assess;
 use coverage::domain::{Report, Status};
-use coverage::infrastructure::{bazel, read_evidence, read_plan, read_specs};
+use coverage::infrastructure::{bazel, read_evidence, read_plan, read_specs, write_atomic};
 use coverage::{audit, design};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -8,7 +8,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-qualityprobe-cli specs export DESIGN
+qualityprobe-cli specs export DESIGN [--output FILE]
+qualityprobe-cli verify --design DESIGN     (project .ai/ workspace)
+qualityprobe-cli coverage --design DESIGN   (project .ai/ workspace)
 qualityprobe-cli specs check DESIGN SPECS.tsv
 qualityprobe-cli verify SPECS.tsv PLAN.tsv [--design DESIGN] [--run-dir NEW_DIR]
 qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN] [--plan PLAN.tsv]
@@ -83,9 +85,13 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             writeln!(out, "{USAGE}").map_err(|e| e.to_string())?;
             Ok(0)
         }
-        [cmd, op, design] if cmd == "specs" && op == "export" => {
+        [cmd, op, design, rest @ ..] if cmd == "specs" && op == "export" => {
             let tsv = design::export(&design::load(Path::new(design))?)?;
-            out.write_all(tsv.as_bytes()).map_err(|e| e.to_string())?;
+            match rest {
+                [] => out.write_all(tsv.as_bytes()).map_err(|e| e.to_string())?,
+                [flag, file] if flag == "--output" => write_atomic(Path::new(file), &tsv)?,
+                _ => return Err(USAGE.into()),
+            }
             Ok(0)
         }
         [cmd, op, design, specs] if cmd == "specs" && op == "check" => {
@@ -94,22 +100,44 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
-        [cmd, specs, input, rest @ ..] if cmd == "verify" || cmd == "coverage" => {
+        [cmd, args @ ..] if cmd == "verify" || cmd == "coverage" => {
             let verify = cmd == "verify";
-            let opts = options(rest, verify)?;
-            let spec_path = Path::new(specs);
-            let specs = read_specs(spec_path, opts.design)?;
+            let project = Path::new(".ai");
+            let (spec_path, input, opts, project_mode) = match args {
+                [flag, design] if flag == "--design" => (
+                    project.join("specs.tsv"),
+                    project.join(if verify { "plan.tsv" } else { "evidence.tsv" }),
+                    Options {
+                        design: Some(Path::new(design)),
+                        ..Options::default()
+                    },
+                    true,
+                ),
+                [specs, data, rest @ ..] => (
+                    Path::new(specs).to_owned(),
+                    Path::new(data).to_owned(),
+                    options(rest, verify)?,
+                    false,
+                ),
+                _ => return Err(USAGE.into()),
+            };
+            let specs = read_specs(&spec_path, opts.design)?;
             let traced = specs.first().is_some_and(|s| s.source.is_some());
             let parent = spec_path
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             let design_root = traced.then_some(opts.design.unwrap_or(parent));
-            let input = Path::new(input);
+            let input = input.as_path();
             let report = if verify {
                 let executable =
                     std::env::var_os("QUALITYPROBE_BAZEL").unwrap_or_else(|| "bazel".into());
-                audit::verify(specs, read_plan(input)?, opts.run_dir, |case| {
+                let destination = if project_mode {
+                    Some(audit::Destination::Project(project))
+                } else {
+                    opts.run_dir.map(audit::Destination::NewRun)
+                };
+                audit::verify(specs, read_plan(input)?, destination, |case| {
                     bazel::run(&executable, case)
                 })?
             } else if traced {

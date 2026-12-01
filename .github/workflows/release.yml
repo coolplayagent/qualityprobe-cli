@@ -1,0 +1,81 @@
+name: Release skill and Pages
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualityprobe-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - name: Test, build and verify the installed skill
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          [[ "$tag" == "v$version" && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'build --compilation_mode=opt\n' > .bazelrc.local
+          bazel test //...
+          bazel build //:skill_archive
+          mkdir -p "$RUNNER_TEMP/release" "$RUNNER_TEMP/installed"
+          archive="qualityprobe-cli-$tag.tar.gz"
+          cp "bazel-bin/$archive" "$RUNNER_TEMP/release/"
+          tar -xzf "$RUNNER_TEMP/release/$archive" -C "$RUNNER_TEMP/installed"
+          probe="$RUNNER_TEMP/installed/qualityprobe-cli/bin/qualityprobe-cli"
+          "$probe" specs export docs/specs --output .ai/specs.tsv
+          cp tests/acceptance/plan.tsv .ai/plan.tsv
+          "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
+          "$probe" coverage --design docs/specs > .ai/report.txt
+          cmp "$RUNNER_TEMP/live-report" .ai/report.txt
+          tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" .ai docs/specs
+          (cd "$RUNNER_TEMP/release" && sha256sum *.tar.gz > SHA256SUMS)
+          mkdir -p "$RUNNER_TEMP/pages"
+          sed -e "s|@TAG@|$tag|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" site/index.html > "$RUNNER_TEMP/pages/index.html"
+          cp .ai/report.txt "$RUNNER_TEMP/pages/report.txt"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/pages
+      - name: Publish versioned release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" --json assets > "$RUNNER_TEMP/assets.json"; then
+            for file in "$RUNNER_TEMP/release/"*; do
+              jq -e --arg name "$(basename "$file")" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/assets.json" > /dev/null
+            done
+          else
+            gh release create "$tag" --verify-tag --title "qualityprobe-cli $tag" --generate-notes "$RUNNER_TEMP/release/"*
+          fi
+
+  pages:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Deploy release page
+        id: deploy
+        uses: actions/deploy-pages@v5

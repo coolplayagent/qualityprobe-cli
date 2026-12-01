@@ -1,6 +1,6 @@
 [package]
 name = "qualityprobe-cli"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 
@@ -13,6 +13,7 @@ name = "qualityprobe-cli"
 path = "src/qualityprobe/main.rs"
 
 [dependencies]
+tempfile = "3.27"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 [dev-dependencies]

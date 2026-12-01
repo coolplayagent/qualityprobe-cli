@@ -22,7 +22,7 @@ pkg_tar(
     srcs = [":installed_cli", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
     mode = "0644",
-    out = "qualityprobe-cli-v0.2.0.tar.gz",
+    out = "qualityprobe-cli-v0.3.0.tar.gz",
     package_dir = "qualityprobe-cli",
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
 )
@@ -31,7 +31,7 @@ rust_test(
     name = "installed_skill_test",
     size = "small",
     srcs = ["tests/bazel/installed_skill.rs"],
-    data = [":skill_archive"],
+    data = [":skill_archive"] + glob(["tests/fixtures/coverage/**"]),
     edition = "2021",
     rustc_env = {"QUALITYPROBE_ARCHIVE": "$(rootpath :skill_archive)"},
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],

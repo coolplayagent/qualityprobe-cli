@@ -4,9 +4,26 @@ use crate::design::{self, SPEC_HEADER};
 use crate::domain::{Evidence, Outcome, Specification};
 use crate::plan::{Binding, Method, TestCase};
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 pub const PLAN_HEADER: &str = "spec_id\tmethod\ttarget\tassertion";
+
+/// Only replace the destination after all bytes have been written.
+pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let save = || -> std::io::Result<()> {
+        fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
+        file.write_all(text.as_bytes())?;
+        file.persist(path)?;
+        Ok(())
+    };
+    save().map_err(|e| format!("{}: {e}", path.display()))
+}
 
 pub(crate) fn contents(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))

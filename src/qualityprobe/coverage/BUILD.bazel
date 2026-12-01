@@ -4,7 +4,7 @@ rust_library(
     name = "coverage",
     srcs = glob(["**/*.rs"]),
     crate_root = "lib.rs",
-    deps = ["@crates//:pulldown-cmark"],
+    deps = ["@crates//:pulldown-cmark", "@crates//:tempfile"],
     edition = "2021",
     visibility = ["//src/qualityprobe:__pkg__"],
 )

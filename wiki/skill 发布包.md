@@ -1,5 +1,5 @@
 # skill 发布包
 
-成品是可解压安装的 qualityprobe-cli skill。以 skills/qualityprobe-cli/ 为发布来源，用 Bazel 将入口、示例、CLI 与许可证组装为单一顶层目录。交付前从仓库外的临时目录运行示例，检查实际报告。
+GitHub Actions 从版本标签构建并验收 qualityprobe-cli，将可安装的 skill 包和证据上传至 GitHub Releases，并部署同版本的 Pages 下载页。归档只有一个顶层目录，包含入口、测试设计指引、CLI 和许可证。
 
-包内 skill 可以独立提供测试设计或证据复核指引。[[项目目标]] 说明优先级，[[模块架构]] 说明 CLI 的组成。
+消费项目的规格清单和测试证据写入该项目的 .ai/。[[项目目标]] 说明交付目的，[[模块架构]] 说明 CLI 组成。[发布工作流](../.github/workflows/release.yml)

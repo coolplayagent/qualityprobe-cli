@@ -2,7 +2,7 @@
 use crate::application::assess_bindings;
 use crate::design;
 use crate::domain::{Outcome, Report, Specification};
-use crate::infrastructure::{bazel, contents, rows, PLAN_HEADER};
+use crate::infrastructure::{bazel, contents, rows, write_atomic, PLAN_HEADER};
 use crate::plan::{Binding, Method, TestCase};
 use std::collections::HashMap;
 use std::fs;
@@ -15,15 +15,40 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+pub enum Destination<'a> {
+    NewRun(&'a Path),
+    Project(&'a Path),
+}
+
 struct Recording {
     dir: PathBuf,
-    evidence: String,
+    project_index: Option<PathBuf>,
+    log_prefix: PathBuf,
+    rows: Vec<(String, String)>,
 }
 
 impl Recording {
-    fn new(dir: &Path, bindings: &[Binding]) -> Result<Self, String> {
-        fs::create_dir(dir)
-            .map_err(|e| format!("could not create new run directory {}: {e}", dir.display()))?;
+    fn new(destination: Destination<'_>, bindings: &[Binding]) -> Result<Self, String> {
+        let (dir, project_index, log_prefix) = match destination {
+            Destination::NewRun(path) => {
+                fs::create_dir(path).map_err(|e| {
+                    format!("could not create new run directory {}: {e}", path.display())
+                })?;
+                (path.to_owned(), None, PathBuf::new())
+            }
+            Destination::Project(path) => {
+                let runs = path.join("runs");
+                fs::create_dir_all(&runs).map_err(|e| format!("{}: {e}", runs.display()))?;
+                let dir = tempfile::Builder::new()
+                    .prefix("run-")
+                    .tempdir_in(&runs)
+                    .map_err(|e| format!("{}: {e}", runs.display()))?
+                    .keep();
+                let name = dir.file_name().ok_or("missing run directory name")?;
+                let prefix = Path::new("runs").join(name);
+                (dir, Some(path.join("evidence.tsv")), prefix)
+            }
+        };
         fs::create_dir(dir.join("logs")).map_err(|e| e.to_string())?;
         let mut plan = format!("{PLAN_HEADER}\n");
         for b in bindings {
@@ -34,8 +59,10 @@ impl Recording {
         }
         write(&dir.join("plan.tsv"), &plan)?;
         Ok(Self {
-            dir: dir.into(),
-            evidence: format!("{EVIDENCE_HEADER}\n"),
+            dir,
+            project_index,
+            log_prefix,
+            rows: Vec::new(),
         })
     }
 
@@ -52,30 +79,43 @@ impl Recording {
             binding.case.target(),
             binding.case.name(),
             outcome.name(),
-            log,
         ]);
-        self.evidence.push_str(&row.join("\t"));
-        self.evidence.push('\n');
+        self.rows.push((row.join("\t"), log.to_owned()));
         Ok(())
     }
 
+    fn render(&self, prefix: &Path) -> String {
+        let mut tsv = format!("{EVIDENCE_HEADER}\n");
+        for (fields, log) in &self.rows {
+            tsv.push_str(fields);
+            tsv.push('\t');
+            tsv.push_str(&prefix.join(log).to_string_lossy());
+            tsv.push('\n');
+        }
+        tsv
+    }
+
     fn finish(self) -> Result<(), String> {
-        let pending = self.dir.join("evidence.tsv.pending");
-        write(&pending, &self.evidence)?;
-        fs::rename(pending, self.dir.join("evidence.tsv")).map_err(|e| e.to_string())
+        write_atomic(&self.dir.join("evidence.tsv"), &self.render(Path::new("")))?;
+        if let Some(index) = &self.project_index {
+            write_atomic(index, &self.render(&self.log_prefix))?;
+        }
+        Ok(())
     }
 }
 
 pub fn verify(
     specs: Vec<Specification>,
     bindings: Vec<Binding>,
-    dir: Option<&Path>,
+    destination: Option<Destination<'_>>,
     mut run: impl FnMut(&TestCase) -> Result<bazel::Execution, String>,
 ) -> Result<Report, String> {
-    if dir.is_some() && specs.iter().any(|s| s.source.is_none()) {
+    if destination.is_some() && specs.iter().any(|s| s.source.is_none()) {
         return Err("recording an auditable run requires source-bound specifications".into());
     }
-    let mut recording = dir.map(|p| Recording::new(p, &bindings)).transpose()?;
+    let mut recording = destination
+        .map(|p| Recording::new(p, &bindings))
+        .transpose()?;
     let mut results = HashMap::<TestCase, (Outcome, Option<String>)>::new();
     let report = assess_bindings(specs, bindings, |spec, binding| {
         let number = results.len() + 1;
@@ -95,6 +135,7 @@ pub fn verify(
         };
         if let (Some(r), Some(log)) = (&mut recording, path.as_deref()) {
             r.append(spec, binding, *outcome, log)?;
+            return Ok((*outcome, Some(r.log_prefix.join(log).display().to_string())));
         }
         Ok((*outcome, path.clone()))
     })?;

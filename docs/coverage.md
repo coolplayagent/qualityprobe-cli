@@ -21,11 +21,14 @@
 ## 3 运行与复核
 
 ```sh
-qualityprobe-cli specs export docs/specs > specs.tsv
-qualityprobe-cli specs check docs/specs specs.tsv
-qualityprobe-cli verify specs.tsv plan.tsv --design docs/specs --run-dir run-001
-qualityprobe-cli coverage specs.tsv run-001/evidence.tsv --design docs/specs --plan plan.tsv
+qualityprobe-cli specs export docs/specs --output .ai/specs.tsv
+qualityprobe-cli specs check docs/specs .ai/specs.tsv
+# 将本项目的规格 ID 与真实用例绑定到 .ai/plan.tsv
+qualityprobe-cli verify --design docs/specs
+qualityprobe-cli coverage --design docs/specs
 ```
+
+在消费项目根目录运行以上命令，将 `docs/specs` 换成实际设计源。`--output` 自动创建父目录，成功导出后原子替换清单。项目模式读取 `.ai/plan.tsv`，每次完整运行原子更新 `.ai/evidence.tsv` 并保留 `.ai/runs/<批次>/`。日志路径从所读证据文件的目录解析。执行错误时旧证据仍归上次完整运行。
 
 `verify` 对每个唯一的目标和用例名调用 `bazel test`，使用精确过滤、单次尝试及实际执行。可用 `QUALITYPROBE_BAZEL` 指定 Bazel 或 Bazelisk 的可执行文件。支持 Rust 标准 libtest 输出。若工具无法启动、构建失败或输出无法识别，命令返回 2。`--run-dir` 指定一个新的运行目录，父目录须存在；完整采集后才发布 `evidence.tsv`。失败用例的输出包含断言诊断，proptest 找到的缩减输入保存在对应日志中。
 
