@@ -136,10 +136,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pages"
           sed -e "s|@TAG@|$tag|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" site/index.html > "$RUNNER_TEMP/pages/index.html"
           cp .ai/report.txt "$RUNNER_TEMP/pages/report.txt"
-      - uses: actions/upload-pages-artifact@v5
-        if: github.ref_type == 'tag'
-        with:
-          path: ${{ runner.temp }}/pages
       - name: Publish versioned release
         if: github.ref_type == 'tag'
         env:
@@ -147,13 +143,21 @@ jobs:
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          if gh release view "$tag" --json assets > "$RUNNER_TEMP/assets.json"; then
-            for file in "$RUNNER_TEMP/release/"*; do
-              jq -e --arg name "$(basename "$file")" 'any(.assets[]; .name == $name)' "$RUNNER_TEMP/assets.json" > /dev/null
-            done
+          if gh release view "$tag" > /dev/null; then
+            # On a retry, Pages must link to the run IDs in the published evidence.
+            prior="$RUNNER_TEMP/published"
+            mkdir "$prior"
+            gh release download "$tag" -D "$prior" -p SHA256SUMS \
+              -p "qualityprobe-cli-$tag.tar.gz" -p "qualityprobe-cli-acceptance-$tag.tar.gz"
+            (cd "$prior" && sha256sum -c SHA256SUMS)
+            tar -xOzf "$prior/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/report.txt > "$RUNNER_TEMP/pages/report.txt"
           else
             gh release create "$tag" --verify-tag --title "qualityprobe-cli $tag" --generate-notes "$RUNNER_TEMP/release/"*
           fi
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref_type == 'tag'
+        with:
+          path: ${{ runner.temp }}/pages
 
   pages:
     if: github.ref_type == 'tag'
