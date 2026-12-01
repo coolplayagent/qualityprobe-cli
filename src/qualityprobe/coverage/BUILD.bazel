@@ -2,10 +2,10 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
 rust_library(
     name = "coverage",
-    srcs = glob(["src/*.rs"]),
-    crate_root = "src/lib.rs",
+    srcs = glob(["*.rs"]),
+    crate_root = "lib.rs",
     edition = "2021",
-    visibility = ["//cli:__pkg__"],
+    visibility = ["//src/qualityprobe:__pkg__"],
 )
 
 rust_test(

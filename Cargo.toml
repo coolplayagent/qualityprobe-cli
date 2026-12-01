@@ -6,11 +6,11 @@ publish = false
 
 [lib]
 name = "coverage"
-path = "modules/coverage/src/lib.rs"
+path = "src/qualityprobe/coverage/lib.rs"
 
 [[bin]]
 name = "qualityprobe-cli"
-path = "cli/main.rs"
+path = "src/qualityprobe/main.rs"
 
 [dev-dependencies]
 proptest = { version = "1.9", default-features = false, features = ["std"] }

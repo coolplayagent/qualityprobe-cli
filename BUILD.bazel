@@ -6,13 +6,13 @@ exports_files(["Cargo.toml", "Cargo.lock", "LICENSE"])
 
 pkg_files(
     name = "skill_contents",
-    srcs = ["//skills:qualityprobe_resources"],
+    srcs = glob(["skills/qualityprobe-cli/**"]),
     strip_prefix = strip_prefix.from_root("skills/qualityprobe-cli"),
 )
 
 pkg_files(
     name = "installed_cli",
-    srcs = ["//cli:qualityprobe-cli"],
+    srcs = ["//src/qualityprobe:qualityprobe-cli"],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "bin",
 )
