@@ -1,4 +1,7 @@
+pub mod bazel;
+
 use crate::domain::{Evidence, Outcome, Specification};
+use crate::plan::{Binding, Method, TestCase};
 use std::fs;
 use std::path::Path;
 
@@ -16,6 +19,12 @@ fn read_rows<T, const N: usize>(
         let location = || format!("{}:{}", path.display(), index + 1);
         let invalid_fields =
             || format!("{}: expected {N} nonempty tab-separated fields", location());
+        if line.contains('\r') {
+            return Err(format!(
+                "{}: unexpected carriage return inside a TSV row",
+                location()
+            ));
+        }
         let fields: [&str; N] = line
             .split('\t')
             .map(str::trim)
@@ -50,6 +59,16 @@ pub fn read_evidence(path: &Path) -> Result<Vec<Evidence>, String> {
             spec_id: spec_id.to_owned(),
             assertion: assertion.to_owned(),
             outcome,
+        })
+    })
+}
+
+pub fn read_plan(path: &Path) -> Result<Vec<Binding>, String> {
+    read_rows(path, |[spec_id, method, target, name]| {
+        Ok(Binding {
+            spec_id: spec_id.to_owned(),
+            method: Method::parse(method)?,
+            case: TestCase::new(target, name)?,
         })
     })
 }

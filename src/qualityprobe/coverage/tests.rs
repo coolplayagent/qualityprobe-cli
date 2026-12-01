@@ -67,3 +67,49 @@ proptest! {
         prop_assert_eq!(assess(specs(&ids), repeated).unwrap(), expected);
     }
 }
+
+#[test]
+fn verification_checks_all_bindings_and_runs_a_shared_test_once() {
+    use super::application::verify;
+    use super::plan::{Binding, Method, TestCase};
+    let binding = |id: &str, name: &str| Binding {
+        spec_id: id.into(),
+        method: Method::Example,
+        case: TestCase::new("//:tests", name).unwrap(),
+    };
+    let mut executed = Vec::new();
+    let report = verify(
+        specs(&["A", "B", "C", "D"]),
+        vec![
+            binding("A", "good"),
+            binding("B", "good"),
+            binding("B", "skip"),
+            binding("C", "bad"),
+        ],
+        |case| {
+            executed.push(case.name().to_owned());
+            Ok(match case.name() {
+                "good" => Outcome::Pass,
+                "skip" => Outcome::Ignored,
+                _ => Outcome::Fail,
+            })
+        },
+    )
+    .unwrap();
+    assert_eq!(executed, ["good", "skip", "bad"]);
+    assert_eq!(report.covered(), 1);
+    assert_eq!(
+        report
+            .entries
+            .iter()
+            .map(|e| e.status())
+            .collect::<Vec<_>>(),
+        [Status::Pass, Status::Missing, Status::Fail, Status::Missing]
+    );
+    assert!(verify(
+        specs(&["A"]),
+        vec![binding("A", "valid"), binding("UNKNOWN", "invalid")],
+        |_| panic!("running before the entire plan is validated")
+    )
+    .is_err());
+}

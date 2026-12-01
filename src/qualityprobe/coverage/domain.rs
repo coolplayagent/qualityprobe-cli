@@ -10,6 +10,8 @@ pub struct Specification {
 pub enum Outcome {
     Pass,
     Fail,
+    Ignored,
+    NotFound,
 }
 
 #[derive(Clone, Debug)]
@@ -34,15 +36,20 @@ pub struct Entry {
 
 impl Entry {
     pub fn status(&self) -> Status {
-        if self.assertions.is_empty() {
-            return Status::Missing;
-        }
         if self
             .assertions
             .iter()
             .any(|(_, result)| *result == Outcome::Fail)
         {
             return Status::Fail;
+        }
+        if self.assertions.is_empty()
+            || self
+                .assertions
+                .iter()
+                .any(|(_, result)| matches!(result, Outcome::Ignored | Outcome::NotFound))
+        {
+            return Status::Missing;
         }
         Status::Pass
     }
