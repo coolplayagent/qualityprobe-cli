@@ -1,0 +1,5 @@
+filegroup(
+    name = "qualityprobe_resources",
+    srcs = glob(["qualityprobe-cli/**"]),
+    visibility = ["//:__pkg__"],
+)

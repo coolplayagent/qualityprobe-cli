@@ -11,4 +11,4 @@ mkdir -p output
 cp bazel-bin/qualityprobe-cli-v0.1.0.tar.gz output/
 ```
 
-首版 0.1.0 交付 Linux x86_64 GNU 环境的 CLI。将归档解压到空目录，在该目录按照 [skill 入口](../skills/qualityprobe-cli/SKILL.md) 运行 A/B 示例。发布验收包括单一顶层目录、二进制可执行，以及报告的数字、缺失项和退出状态。
+首版 0.1.0 交付 Linux x86_64 GNU（glibc 2.34 或更新版本）环境的 CLI。将归档解压到空目录，在该目录按照 [skill 入口](../skills/qualityprobe-cli/SKILL.md) 运行 A/B 示例。发布验收包括单一顶层目录、二进制可执行，以及报告的数字、缺失项和退出状态。

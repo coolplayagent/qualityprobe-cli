@@ -10,6 +10,7 @@ rust_library(
 
 rust_test(
     name = "coverage_tests",
+    size = "small",
     crate = ":coverage",
     deps = ["@crates//:proptest"],
 )
