@@ -1,14 +1,36 @@
-# 功能规格覆盖验收
+# 规格与证据审核
 
-`qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv` 核对同一次运行的规格和证据。先枚举这次要交付的验收条款，每项有独立可观察的预期，再运行相应测试。CLI 汇总调用方提供的执行记录；断言与需求的语义关系由编写或复核测试的人确认。
+## 1 确定设计基线
 
-两种输入都是 UTF-8 TSV，无表头；字段用一个制表符分隔，字段两端空白被去除。允许空行。字段不能为空，也不能包含制表符或换行。
+在权威设计的对应 Markdown 章节放置 `<!-- qualityprobe:requirements -->`，下一段紧跟表格。表头用 `编号 | 模块 | 功能描述` 或 `ID | Module | Description`。按可独立验收的行为分配全局唯一的编号。其他说明和示例可照常写在表格外。[本项目的设计基线](specs/qualityprobe.spec.md)
 
-| 文件 | 每行字段（按顺序） | 约定 |
+`qualityprobe-cli specs export DESIGN` 从 Markdown 生成 UTF-8 TSV。`DESIGN` 为目录时按相对路径排序并递归读取所有 `*.spec.md`；传文件时只核对该文档。`qualityprobe-cli specs check DESIGN SPECS.tsv` 按 ID 检查整个基线，报告丢失、多余、重复和字段变化。`verify` 和新版 `coverage` 会自动执行同一校对。`--design` 省略时，从清单所在目录查找设计。审批时固定源目录及版本，将批准的设计和测试计划纳入版本控制。
+
+设计评审要逐段检查正文中承诺的行为是否已经编号，再核对测试能否区分正确和错误实现。CLI 对已声明需求表、记录和测试日志做确定性核对；遗漏在自由文本中的隐含要求需要人工判断。
+
+## 2 审核哪些字段
+
+| 文件 | 每行字段，按顺序 | 核对方式 |
 |---|---|---|
-| SPECS.tsv | 条目 ID、预期行为 | 至少一条，ID 唯一，大小写敏感 |
-| EVIDENCE.tsv | 条目 ID、断言名、执行结果 | ID 必须已声明；结果为 `pass` 或 `fail`；空文件表示没有执行证据 |
+| `specs.tsv` | `spec_id, source_doc, section, module, description` | 文档为相对设计根目录的路径，章节为完整标题路径。编号、模块和功能描述由需求表提供。 |
+| `plan.tsv` | `spec_id, method, target, assertion` | 审批每个编号需要的全部断言。方法为 `example`、`property` 或 `integration`，目标是具体 Rust 测试标签，断言为完整用例名。 |
+| `evidence.tsv` | `spec_id, source_doc, section, module, description, method, target, assertion, result, log` | 前五项逐字段匹配设计，其后按计划匹配测试。日志路径相对证据文件，CLI 重新读取测试名、用例数量及退出状态核对结果。 |
 
-CLI 按规格文件顺序输出每项的状态与证据。相同的断言和结果去重。单项有任何失败即为 `FAIL`，即使同项也有通过记录；只有通过记录为 `PASS`；没有证据为 `MISSING`。同时出现的失败与通过都展示。用新证据文件记录重跑，以避免混淆不同版本或测试批次。
+实际文件以制表符分列，使用区分大小写的英文表头。接受 CRLF 和空行。空字段、行内控制字符、未知编号或方法均返回输入错误。测试计划也兼容相同四列的无表头文件。
 
-覆盖数为 PASS 条目数 / 声明条目数。覆盖完整时返回 0；存在 FAIL 或 MISSING 时输出完整报告并返回 1；参数或输入有误时将错误写到标准错误并返回 2。例子见 [skill 内的输入文件](../skills/qualityprobe-cli/examples/)。
+## 3 运行与复核
+
+```sh
+qualityprobe-cli specs export docs/specs > specs.tsv
+qualityprobe-cli specs check docs/specs specs.tsv
+qualityprobe-cli verify specs.tsv plan.tsv --design docs/specs --run-dir run-001
+qualityprobe-cli coverage specs.tsv run-001/evidence.tsv --design docs/specs --plan plan.tsv
+```
+
+`verify` 对每个唯一的目标和用例名调用 `bazel test`，使用精确过滤、单次尝试及实际执行。可用 `QUALITYPROBE_BAZEL` 指定 Bazel 或 Bazelisk 的可执行文件。支持 Rust 标准 libtest 输出。若工具无法启动、构建失败或输出无法识别，命令返回 2。`--run-dir` 指定一个新的运行目录，父目录须存在；完整采集后才发布 `evidence.tsv`。失败用例的输出包含断言诊断，proptest 找到的缩减输入保存在对应日志中。
+
+`coverage` 接受已批准的 `--plan`。省略时读取证据同目录的 `plan.tsv`。规格至少绑定一项测试且所有计划断言通过才计入分子。任一断言失败即 `FAIL`；没有绑定、忽略、用例名未匹配或证据缺行均为 `MISSING`。同一条目可同时展示通过和缺失的断言。全部通过返回 0，失败或缺失返回 1，输入错误返回 2。报告显示实际使用的设计位置，日志路径相对证据目录。复核结果依赖提交审核的日志来源。
+
+## 4 旧版输入
+
+`coverage SPECS.tsv EVIDENCE.tsv` 继续接受两列无表头清单（编号、描述）及三列无表头证据（编号、断言、`pass` 或 `fail`）。它按手工记录汇总，输出中标明 `legacy TSV`。指定 `--design` 或 `--plan` 时要求使用新版可溯源格式。

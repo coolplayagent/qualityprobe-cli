@@ -22,7 +22,7 @@ pkg_tar(
     srcs = [":installed_cli", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
     mode = "0644",
-    out = "qualityprobe-cli-v0.1.0.tar.gz",
+    out = "qualityprobe-cli-v0.2.0.tar.gz",
     package_dir = "qualityprobe-cli",
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],
 )
