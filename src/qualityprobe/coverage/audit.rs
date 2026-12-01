@@ -1,0 +1,170 @@
+//! Record one test run and review its evidence against the approved plan.
+use crate::application::assess_bindings;
+use crate::design;
+use crate::domain::{Outcome, Report, Specification};
+use crate::infrastructure::{bazel, contents, rows, PLAN_HEADER};
+use crate::plan::{Binding, Method, TestCase};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+pub const EVIDENCE_HEADER: &str =
+    "spec_id\tsource_doc\tsection\tmodule\tdescription\tmethod\ttarget\tassertion\tresult\tlog";
+
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+struct Recording {
+    dir: PathBuf,
+    evidence: String,
+}
+
+impl Recording {
+    fn new(dir: &Path, bindings: &[Binding]) -> Result<Self, String> {
+        fs::create_dir(dir)
+            .map_err(|e| format!("could not create new run directory {}: {e}", dir.display()))?;
+        fs::create_dir(dir.join("logs")).map_err(|e| e.to_string())?;
+        let mut plan = format!("{PLAN_HEADER}\n");
+        for b in bindings {
+            plan.push_str(
+                &[&b.spec_id, b.method.name(), b.case.target(), b.case.name()].join("\t"),
+            );
+            plan.push('\n');
+        }
+        write(&dir.join("plan.tsv"), &plan)?;
+        Ok(Self {
+            dir: dir.into(),
+            evidence: format!("{EVIDENCE_HEADER}\n"),
+        })
+    }
+
+    fn append(
+        &mut self,
+        spec: &Specification,
+        binding: &Binding,
+        outcome: Outcome,
+        log: &str,
+    ) -> Result<(), String> {
+        let mut row = design::fields(spec)?.to_vec();
+        row.extend([
+            binding.method.name(),
+            binding.case.target(),
+            binding.case.name(),
+            outcome.name(),
+            log,
+        ]);
+        self.evidence.push_str(&row.join("\t"));
+        self.evidence.push('\n');
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), String> {
+        let pending = self.dir.join("evidence.tsv.pending");
+        write(&pending, &self.evidence)?;
+        fs::rename(pending, self.dir.join("evidence.tsv")).map_err(|e| e.to_string())
+    }
+}
+
+pub fn verify(
+    specs: Vec<Specification>,
+    bindings: Vec<Binding>,
+    dir: Option<&Path>,
+    mut run: impl FnMut(&TestCase) -> Result<bazel::Execution, String>,
+) -> Result<Report, String> {
+    if dir.is_some() && specs.iter().any(|s| s.source.is_none()) {
+        return Err("recording an auditable run requires source-bound specifications".into());
+    }
+    let mut recording = dir.map(|p| Recording::new(p, &bindings)).transpose()?;
+    let mut results = HashMap::<TestCase, (Outcome, Option<String>)>::new();
+    let report = assess_bindings(specs, bindings, |spec, binding| {
+        let number = results.len() + 1;
+        let (outcome, path) = match results.entry(binding.case.clone()) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let result = run(&binding.case)?;
+                let path = if let Some(r) = &recording {
+                    let name = format!("logs/{number:04}.log");
+                    write(&r.dir.join(&name), &result.log)?;
+                    Some(name)
+                } else {
+                    None
+                };
+                e.insert((result.outcome, path))
+            }
+        };
+        if let (Some(r), Some(log)) = (&mut recording, path.as_deref()) {
+            r.append(spec, binding, *outcome, log)?;
+        }
+        Ok((*outcome, path.clone()))
+    })?;
+    if let Some(r) = recording {
+        r.finish()?;
+    }
+    Ok(report)
+}
+
+pub fn review(
+    specs: Vec<Specification>,
+    bindings: Vec<Binding>,
+    path: &Path,
+) -> Result<Report, String> {
+    let base = path.parent().unwrap_or(Path::new("."));
+    let by_id: HashMap<_, _> = specs.iter().map(|s| (s.id.as_str(), s)).collect();
+    let evidence = rows(
+        path,
+        &contents(path)?,
+        Some(EVIDENCE_HEADER),
+        |[id, doc, section, module, description, method, target, assertion, result, log]| {
+            let spec = by_id
+                .get(id)
+                .ok_or_else(|| format!("evidence references unknown specification '{id}'"))?;
+            if design::fields(spec)? != [id, doc, section, module, description] {
+                return Err(format!("{id}: evidence metadata differs from the design"));
+            }
+            let binding = Binding {
+                spec_id: id.into(),
+                method: Method::parse(method)?,
+                case: TestCase::new(target, assertion)?,
+            };
+            if !Path::new(log)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+            {
+                return Err(format!("expected a relative run log path, got '{log}'"));
+            }
+            let observed = bazel::replay(&binding.case, &contents(&base.join(log))?)
+                .map_err(|e| format!("{log}: {e}"))?;
+            if observed.name() != result {
+                return Err(format!(
+                    "{id}: declared {result}, log shows {}",
+                    observed.name()
+                ));
+            }
+            Ok((binding, (observed, log.to_owned())))
+        },
+    )?;
+    let mut records = HashMap::new();
+    for (binding, record) in evidence {
+        if let Some(previous) = records.insert(binding, record.clone()) {
+            if previous != record {
+                return Err("conflicting evidence for one planned binding".into());
+            }
+        }
+    }
+    let report = assess_bindings(specs, bindings, |_, b| {
+        Ok(records
+            .remove(b)
+            .map(|(result, log)| (result, Some(log)))
+            .unwrap_or((Outcome::Unrecorded, None)))
+    })?;
+    if let Some(extra) = records.keys().next() {
+        return Err(format!(
+            "{}: unplanned evidence for {} {}",
+            extra.spec_id,
+            extra.case.target(),
+            extra.case.name()
+        ));
+    }
+    Ok(report)
+}

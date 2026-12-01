@@ -3,7 +3,27 @@ use crate::plan::TestCase;
 use std::ffi::OsStr;
 use std::process::Command;
 
-pub fn run(executable: &OsStr, case: &TestCase) -> Result<Outcome, String> {
+/// The saved stdout contains the selected test and the libtest counts.
+pub struct Execution {
+    pub outcome: Outcome,
+    pub log: String,
+}
+
+pub fn replay(case: &TestCase, log: &str) -> Result<Outcome, String> {
+    let (first, stdout) = log.split_once('\n').ok_or("incomplete Bazel log")?;
+    let exit: i32 = first
+        .strip_prefix("qualityprobe bazel-exit ")
+        .ok_or("missing Bazel exit code")?
+        .parse()
+        .map_err(|_| "invalid Bazel exit code")?;
+    let command = format!("test\t{}\t{}\n", case.target(), case.name());
+    let stdout = stdout
+        .strip_prefix(&command)
+        .ok_or("run log is for a different target or named test")?;
+    classify(case, Some(exit), stdout).map_err(str::to_owned)
+}
+
+pub fn run(executable: &OsStr, case: &TestCase) -> Result<Execution, String> {
     let result = Command::new(executable)
         .args([
             "test",
@@ -37,7 +57,15 @@ pub fn run(executable: &OsStr, case: &TestCase) -> Result<Outcome, String> {
     if observed == Outcome::Fail {
         eprint!("{stdout}");
     }
-    Ok(observed)
+    let exit = result.status.code().ok_or("Bazel did not exit normally")?;
+    Ok(Execution {
+        outcome: observed,
+        log: format!(
+            "qualityprobe bazel-exit {exit}\ntest\t{}\t{}\n{stdout}",
+            case.target(),
+            case.name()
+        ),
+    })
 }
 
 // A successful Bazel invocation can select zero tests or only an ignored case.

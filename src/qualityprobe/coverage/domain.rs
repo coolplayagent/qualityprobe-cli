@@ -1,9 +1,17 @@
 use std::collections::BTreeSet;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub document: String,
+    pub section: String,
+    pub module: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Specification {
     pub id: String,
     pub expectation: String,
+    pub source: Option<Source>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -12,6 +20,19 @@ pub enum Outcome {
     Fail,
     Ignored,
     NotFound,
+    Unrecorded,
+}
+
+impl Outcome {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Ignored => "ignored",
+            Self::NotFound => "not-found",
+            Self::Unrecorded => "unrecorded",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -44,10 +65,12 @@ impl Entry {
             return Status::Fail;
         }
         if self.assertions.is_empty()
-            || self
-                .assertions
-                .iter()
-                .any(|(_, result)| matches!(result, Outcome::Ignored | Outcome::NotFound))
+            || self.assertions.iter().any(|(_, result)| {
+                matches!(
+                    result,
+                    Outcome::Ignored | Outcome::NotFound | Outcome::Unrecorded
+                )
+            })
         {
             return Status::Missing;
         }

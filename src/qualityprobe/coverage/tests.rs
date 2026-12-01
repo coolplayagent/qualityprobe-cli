@@ -7,6 +7,7 @@ fn specs(ids: &[&str]) -> Vec<Specification> {
         .map(|id| Specification {
             id: id.to_string(),
             expectation: format!("Check {id}"),
+            source: None,
         })
         .collect()
 }
@@ -70,7 +71,8 @@ proptest! {
 
 #[test]
 fn verification_checks_all_bindings_and_runs_a_shared_test_once() {
-    use super::application::verify;
+    use super::audit::verify;
+    use super::infrastructure::bazel::Execution;
     use super::plan::{Binding, Method, TestCase};
     let binding = |id: &str, name: &str| Binding {
         spec_id: id.into(),
@@ -86,12 +88,16 @@ fn verification_checks_all_bindings_and_runs_a_shared_test_once() {
             binding("B", "skip"),
             binding("C", "bad"),
         ],
+        None,
         |case| {
             executed.push(case.name().to_owned());
-            Ok(match case.name() {
-                "good" => Outcome::Pass,
-                "skip" => Outcome::Ignored,
-                _ => Outcome::Fail,
+            Ok(Execution {
+                log: String::new(),
+                outcome: match case.name() {
+                    "good" => Outcome::Pass,
+                    "skip" => Outcome::Ignored,
+                    _ => Outcome::Fail,
+                },
             })
         },
     )
@@ -109,6 +115,7 @@ fn verification_checks_all_bindings_and_runs_a_shared_test_once() {
     assert!(verify(
         specs(&["A"]),
         vec![binding("A", "valid"), binding("UNKNOWN", "invalid")],
+        None,
         |_| panic!("running before the entire plan is validated")
     )
     .is_err());

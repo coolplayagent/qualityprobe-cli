@@ -1,6 +1,6 @@
 use crate::domain::Outcome;
 use crate::domain::{Entry, Evidence, Report, Specification};
-use crate::plan::{Binding, TestCase};
+use crate::plan::Binding;
 use std::collections::{BTreeSet, HashMap};
 
 pub fn assess(specs: Vec<Specification>, evidence: Vec<Evidence>) -> Result<Report, String> {
@@ -34,53 +34,43 @@ pub fn assess(specs: Vec<Specification>, evidence: Vec<Evidence>) -> Result<Repo
     Ok(Report { entries })
 }
 
-/// Verify the full binding list before launching the first test.
-pub fn verify(
+/// Validate all IDs before executing any user test.
+pub fn assess_bindings(
     specs: Vec<Specification>,
     bindings: Vec<Binding>,
-    mut run: impl FnMut(&TestCase) -> Result<Outcome, String>,
+    mut observe: impl FnMut(&Specification, &Binding) -> Result<(Outcome, Option<String>), String>,
 ) -> Result<Report, String> {
     let mut report = assess(specs, Vec::new())?;
     let positions: HashMap<_, _> = report
         .entries
         .iter()
         .enumerate()
-        .map(|(index, entry)| (entry.spec.id.as_str(), index))
+        .map(|(i, e)| (e.spec.id.as_str(), i))
         .collect();
-    let bound: Vec<_> = bindings
-        .into_iter()
-        .map(|binding| {
-            let index = positions
-                .get(binding.spec_id.as_str())
-                .copied()
-                .ok_or_else(|| {
-                    format!(
-                        "test plan references unknown specification '{}'",
-                        binding.spec_id
-                    )
-                })?;
-            Ok((index, binding))
-        })
-        .collect::<Result<_, String>>()?;
-
-    let mut results = HashMap::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut bound = Vec::new();
+    for b in bindings {
+        let i = positions
+            .get(b.spec_id.as_str())
+            .copied()
+            .ok_or_else(|| format!("test plan references unknown specification '{}'", b.spec_id))?;
+        if seen.insert(b.clone()) {
+            bound.push((i, b));
+        }
+    }
     for (index, binding) in bound {
-        let assertion = format!(
+        let entry = &mut report.entries[index];
+        let (outcome, log) = observe(&entry.spec, &binding)?;
+        let mut label = format!(
             "{} {} {}",
             binding.method.name(),
             binding.case.target(),
             binding.case.name()
         );
-        let outcome = match results.entry(binding.case) {
-            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                let outcome = run(entry.key())?;
-                *entry.insert(outcome)
-            }
-        };
-        report.entries[index]
-            .assertions
-            .insert((assertion, outcome));
+        if let Some(log) = log {
+            label.push_str(&format!(" [{log}]"));
+        }
+        entry.assertions.insert((label, outcome));
     }
     Ok(report)
 }

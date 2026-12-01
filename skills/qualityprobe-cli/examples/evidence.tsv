@@ -1,1 +1,2 @@
-A	changing_evidence_order_and_multiplicity_preserves_the_report	pass
+spec_id	source_doc	section	module	description	method	target	assertion	result	log
+A	design/coverage.spec.md	规格覆盖验收 / 1 证据计数	coverage	重复或重排证据应保留完整报告	property	//src/qualityprobe/coverage:coverage_tests	tests::changing_evidence_order_and_multiplicity_preserves_the_report	pass	logs/0001.log
