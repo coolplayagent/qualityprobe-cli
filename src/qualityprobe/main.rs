@@ -117,7 +117,8 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             let verify = cmd == "verify";
             let project = Path::new(".ai");
             let (spec_path, input, opts, project_mode) = match args {
-                [flag @ "--design", design, rest @ ..] if rest.len() % 2 == 0 => (
+                [flag, design, rest @ ..]
+                    if flag == "--design" && rest.len() % 2 == 0 => (
                     project.join("specs.tsv"),
                     project.join("evidence.tsv"),
                     Options {
