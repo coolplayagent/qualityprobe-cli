@@ -4,6 +4,7 @@
 /.ai/
 /.relay/
 /release-inputs/
+/skills/qualityprobe-cli/bin/
 __pycache__/
 .pytest_cache/
 .hypothesis/

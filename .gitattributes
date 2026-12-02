@@ -1,2 +1,2 @@
 *.tsv text eol=lf
-skills/qualityprobe-cli/bin/* text eol=lf
+packaging/linux-launcher.sh text eol=lf

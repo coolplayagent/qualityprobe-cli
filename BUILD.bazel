@@ -12,9 +12,10 @@ pkg_files(
 
 pkg_files(
     name = "linux_launcher",
-    srcs = ["skills/qualityprobe-cli/bin/qualityprobe-cli"],
+    srcs = ["packaging/linux-launcher.sh"],
     attributes = pkg_attributes(mode = "0755"),
     prefix = "bin",
+    renames = {"packaging/linux-launcher.sh": "qualityprobe-cli"},
 )
 
 pkg_files(

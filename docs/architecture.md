@@ -4,7 +4,7 @@ Rust 入口位于 `src/qualityprobe/main.rs`，Bazel 目标为 `//src/qualitypro
 
 skill 的 `agents/` 目录保存各项任务的 Markdown 指引。设计 spec 定位指引可由独立会话中的 agent 或当前 agent 执行。它以项目根目录和目标功能为输入，向后续分析提供设计原文的路径、章节和匹配依据。设计约束审查 agent 据此梳理带标记的需求表，调用 CLI 的 `specs export` 生成 `specs.tsv`，再复核四类设计缺口。功能验收 agent 从已确认规格推导断言，调用真实入口并报告运行结果。
 
-根目录的 Bazel 规则组装 skill 内容、许可证和运行时。Linux x86_64 开发机可运行 `bazel test //...` 和 `bazel build -c opt //:host_skill_archive`，取得供本机验收的归档。完整发布使用 `//:skill_archive`，从 `release-inputs/<平台>/` 读取四个原生构建产物，组装到归档的 `qualityprobe-cli/assets/<平台>/`。
+根目录的 Bazel 规则组装 skill 内容、许可证和运行时。组包时将 `packaging/linux-launcher.sh` 安装为归档内可执行的 `qualityprobe-cli/bin/qualityprobe-cli`。Linux x86_64 开发机可运行 `bazel test //...` 和 `bazel build -c opt //:host_skill_archive`，取得供本机验收的归档。完整发布使用 `//:skill_archive`，从 `release-inputs/<平台>/` 读取四个原生构建产物，组装到归档的 `qualityprobe-cli/assets/<平台>/`。
 
 ## 发布
 
