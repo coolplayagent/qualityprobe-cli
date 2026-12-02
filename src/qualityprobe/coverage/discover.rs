@@ -124,7 +124,7 @@ pub fn parse_file(text: &str, file: &Path) -> Result<Vec<Discovered>, String> {
                     found.push(Discovered {
                         spec_id,
                         method,
-                        function: name,
+                        function: name.to_owned(),
                         file: file.to_owned(),
                         line: i + 1,
                         target,
