@@ -55,6 +55,20 @@ pub fn label_for(path: &Path, override_label: Option<&str>) -> Result<String, St
         return TestCase::new(label, "x").map(|_| label.to_owned());
     }
     // Drop the leading `.` that a scan rooted at `.` leaves on every path.
+    // Absolute paths and parent references cannot name a workspace package.
+    if path.is_absolute()
+        || path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::RootDir | std::path::Component::Prefix(_)
+            )
+        })
+    {
+        return Err(format!(
+            "{}: cannot derive a Bazel label from an absolute path; pass --sources DIR",
+            path.display()
+        ));
+    }
     let mut parts: Vec<String> = path
         .components()
         .filter_map(|c| match c {
@@ -122,6 +136,7 @@ pub fn parse_file(text: &str, file: &Path) -> Result<Vec<Discovered>, String> {
             // The attribute may be followed by other attributes (`#[allow]`,
             // `#[cfg]`) before the `fn` itself.
             let mut j = i + 1;
+            let mut matched = false;
             while j < lines.len() {
                 let next = lines[j].trim_start();
                 if next.starts_with("#[") {
@@ -135,6 +150,7 @@ pub fn parse_file(text: &str, file: &Path) -> Result<Vec<Discovered>, String> {
                         line: i + 1,
                         target,
                     });
+                    matched = true;
                     break;
                 } else {
                     return Err(format!(
@@ -143,6 +159,13 @@ pub fn parse_file(text: &str, file: &Path) -> Result<Vec<Discovered>, String> {
                         i + 1
                     ));
                 }
+            }
+            if !matched {
+                return Err(format!(
+                    "{}:{}: #[qualityprobe::spec] is not followed by a function",
+                    file.display(),
+                    i + 1
+                ));
             }
         }
         i += 1;
