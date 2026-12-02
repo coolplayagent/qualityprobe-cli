@@ -196,7 +196,7 @@ fn project_run_publishes_evidence_and_preserves_completed_history() {
     // With a binding but no Bazel workspace the run cannot start, and no
     // evidence is published.
     let args = ["verify", "--design", "."];
-    let stderr = String::from_utf8(cli(&project, &args, 2).stderr);
+    let stderr = String::from_utf8(cli(&project, &args, 2).stderr).unwrap();
     assert!(stderr.contains("could not start"), "{stderr}");
     assert!(!evidence.exists());
 }
@@ -208,7 +208,7 @@ fn discovery_rejects_unknown_spec_ids_and_malformed_attributes() {
     // Discovery validates the attribute syntax and the spec IDs before
     // anything runs, so a broken consumer never reaches Bazel.
     write("#[qualityprobe::spec(\"UNKNOWN\", property)]\nfn x() {}\n");
-    let stderr = String::from_utf8(cli(&project, &["verify", "--design", "."], 2).stderr);
+    let stderr = String::from_utf8(cli(&project, &["verify", "--design", "."], 2).stderr).unwrap();
     assert!(stderr.contains("unknown specification"), "{stderr}");
     write("#[qualityprobe::spec(\"A\", bogus)]\nfn x() {}\n");
     cli(&project, &["verify", "--design", "."], 2);
