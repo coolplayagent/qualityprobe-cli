@@ -13,7 +13,10 @@ fn install(name: &str) -> PathBuf {
     assert!(status.success());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     let skill = root.join("qualityprobe-cli");
-    assert!(skill.join("SKILL.md").is_file());
+    let entrypoint = fs::read_to_string(skill.join("SKILL.md")).unwrap();
+    let locator = "agents/design-spec-locator.md";
+    assert!(entrypoint.contains(&format!("]({locator})")));
+    assert!(skill.join(locator).is_file());
     assert!(skill.join("LICENSE").is_file());
     assert!(!skill.join("examples").exists());
     let project = root.join("consumer");
