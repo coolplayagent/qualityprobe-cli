@@ -1,37 +1,36 @@
 use coverage::application::assess;
 use coverage::domain::{Report, Status};
-use coverage::infrastructure::{bazel, read_evidence, read_plan, read_specs, write_atomic};
+use coverage::infrastructure::{read_evidence, read_specs, write_atomic};
 use coverage::{audit, design};
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
 qualityprobe-cli specs export DESIGN [--output FILE]
-qualityprobe-cli verify --design DESIGN     (project .ai/ workspace)
-qualityprobe-cli coverage --design DESIGN   (project .ai/ workspace)
 qualityprobe-cli specs check DESIGN SPECS.tsv
-qualityprobe-cli verify SPECS.tsv PLAN.tsv [--design DESIGN] [--run-dir NEW_DIR]
-qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN] [--plan PLAN.tsv]
+qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID]
+qualityprobe-cli coverage --design DESIGN
+qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN]
 Exit 0: complete, 1: missing or failing tests, 2: invalid input or command error.";
 
 fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
-    writeln!(
-        out,
-        "Coverage: {}/{}",
-        report.covered(),
-        report.entries.len()
-    )?;
+    writeln!(out, "Coverage: {}/{}", report.covered(), report.confirmed())?;
+    writeln!(out, "Reach: {}/{}", report.reached(), report.confirmed())?;
     match source {
         Some(path) => writeln!(out, "Design: {}", path.display())?,
         None => writeln!(out, "Input: legacy TSV (self-reported evidence)")?,
     }
     for entry in &report.entries {
-        let status = match entry.status() {
-            Status::Pass => "PASS",
-            Status::Fail => "FAIL",
-            Status::Missing => "MISSING",
+        let status = if entry.pending() {
+            "PENDING"
+        } else {
+            match entry.status() {
+                Status::Pass => "PASS",
+                Status::Fail => "FAIL",
+                Status::Missing => "MISSING",
+            }
         };
         writeln!(
             out,
@@ -55,26 +54,31 @@ fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) ->
 #[derive(Default)]
 struct Options<'a> {
     design: Option<&'a Path>,
-    plan: Option<&'a Path>,
-    run_dir: Option<&'a Path>,
+    tests: Option<&'a Path>,
+    native: Vec<PathBuf>,
+    revision: Option<&'a str>,
 }
 
 fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
     let mut opts = Options::default();
-    let mut pairs = args.chunks_exact(2);
-    for pair in &mut pairs {
-        let slot = match pair[0].to_str() {
-            Some("--design") => &mut opts.design,
-            Some("--run-dir") if verify => &mut opts.run_dir,
-            Some("--plan") if !verify => &mut opts.plan,
-            _ => return Err(format!("unknown option {:?}\n{USAGE}", pair[0])),
+    for pair in args.chunks(2) {
+        let [flag, value] = pair else {
+            return Err("option requires a value".into());
         };
-        if pair[1].is_empty() || slot.replace(Path::new(&pair[1])).is_some() {
-            return Err(format!("invalid or repeated option {:?}", pair[0]));
+        if value.is_empty() {
+            return Err("empty option value".into());
         }
-    }
-    if !pairs.remainder().is_empty() {
-        return Err("option requires a path".into());
+        match flag.to_str() {
+            Some("--design") if opts.design.is_none() => opts.design = Some(Path::new(value)),
+            Some("--tests") if verify && opts.tests.is_none() => {
+                opts.tests = Some(Path::new(value))
+            }
+            Some("--junit") if verify => opts.native.push(PathBuf::from(value)),
+            Some("--revision") if verify && opts.revision.is_none() => {
+                opts.revision = Some(value.to_str().ok_or("revision must be UTF-8")?)
+            }
+            _ => return Err(format!("unknown or repeated option {flag:?}\n{USAGE}")),
+        }
     }
     Ok(opts)
 }
@@ -102,55 +106,43 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
         }
         [cmd, args @ ..] if cmd == "verify" || cmd == "coverage" => {
             let verify = cmd == "verify";
-            let project = Path::new(".ai");
-            let (spec_path, input, opts, project_mode) = match args {
-                [flag, design] if flag == "--design" => (
-                    project.join("specs.tsv"),
-                    project.join(if verify { "plan.tsv" } else { "evidence.tsv" }),
-                    Options {
-                        design: Some(Path::new(design)),
-                        ..Options::default()
-                    },
-                    true,
+            let (spec_path, evidence_path, flags) = match args {
+                [specs, evidence, rest @ ..]
+                    if !verify && !specs.to_string_lossy().starts_with("--") =>
+                {
+                    (PathBuf::from(specs), PathBuf::from(evidence), rest)
+                }
+                _ => (
+                    PathBuf::from(".ai/specs.tsv"),
+                    PathBuf::from(".ai/evidence.tsv"),
+                    args,
                 ),
-                [specs, data, rest @ ..] => (
-                    Path::new(specs).to_owned(),
-                    Path::new(data).to_owned(),
-                    options(rest, verify)?,
-                    false,
-                ),
-                _ => return Err(USAGE.into()),
             };
+            let opts = options(flags, verify)?;
+            if (verify || spec_path == Path::new(".ai/specs.tsv")) && opts.design.is_none() {
+                return Err("--design is required in project mode".into());
+            }
             let specs = read_specs(&spec_path, opts.design)?;
             let traced = specs.first().is_some_and(|s| s.source.is_some());
-            let parent = spec_path
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            let design_root = traced.then_some(opts.design.unwrap_or(parent));
-            let input = input.as_path();
             let report = if verify {
-                let executable =
-                    std::env::var_os("QUALITYPROBE_BAZEL").unwrap_or_else(|| "bazel".into());
-                let destination = if project_mode {
-                    Some(audit::Destination::Project(project))
-                } else {
-                    opts.run_dir.map(audit::Destination::NewRun)
-                };
-                audit::verify(specs, read_plan(input)?, destination, |case| {
-                    bazel::run(&executable, case)
-                })?
+                let default = Path::new("tests/qualityprobe");
+                let tests = opts.tests.or_else(|| default.exists().then_some(default));
+                audit::verify(specs, tests, &opts.native, opts.revision)?
             } else if traced {
-                let default = input.with_file_name("plan.tsv");
-                audit::review(specs, read_plan(opts.plan.unwrap_or(&default))?, input)?
+                audit::review(specs, &evidence_path)?
             } else {
-                if opts.plan.is_some() {
-                    return Err("--plan requires source-bound specifications".into());
-                }
-                assess(specs, read_evidence(input)?)?
+                assess(specs, read_evidence(&evidence_path)?)?
             };
-            print_report(&report, design_root, out).map_err(|e| e.to_string())?;
-            Ok(u8::from(report.covered() < report.entries.len()))
+            print_report(
+                &report,
+                opts.design
+                    .or_else(|| traced.then(|| spec_path.parent().unwrap_or(Path::new(".")))),
+                out,
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(u8::from(
+                report.confirmed() == 0 || report.covered() < report.confirmed(),
+            ))
         }
         _ => Err(USAGE.into()),
     }

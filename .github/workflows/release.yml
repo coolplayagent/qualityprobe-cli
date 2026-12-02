@@ -50,6 +50,11 @@ jobs:
           Move-Item "$dir/$file" "$dir/bazel.exe"
           "$dir" >> $env:GITHUB_PATH
           "startup --output_user_root=C:/b" | Set-Content .bazelrc.local
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install acceptance test dependencies
+        run: python -m pip install pytest hypothesis
       - name: Build the CLI and run it on its target platform
         shell: pwsh
         env:
@@ -69,11 +74,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $probe specs check $fixture "$fixture/specs.tsv"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $report = & $probe coverage .ai/specs.tsv "$fixture/evidence.tsv" --design $fixture --plan "$fixture/plan.tsv"
-          if ($LASTEXITCODE -ne 1 -or $report[0] -ne "Coverage: 1/2") { throw "Unexpected fixture coverage: $report" }
-          Get-Content "$fixture/plan.tsv" -TotalCount 2 | Set-Content -Encoding utf8NoBOM .ai/plan.tsv
-          $live = & $probe verify --design $fixture
-          if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2") { throw "Native test execution failed: $live" }
+          $env:QUALITYPROBE_CLI = (Resolve-Path $probe).Path
+          $env:QUALITYPROBE_PYTHON = (Get-Command python).Source
+          $live = & $probe verify --design $fixture --tests "$fixture/python" --junit "$fixture/native.xml" --revision fixture-v1
+          if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2" -or $live[1] -ne "Reach: 1/2") { throw "Unexpected live report: $live" }
+          if (-not ($live -match "pass.*pytest.xml.*test_duplicate_and_reordered_receipts")) { throw "Python property evidence missing" }
           $replay = & $probe coverage --design $fixture
           if ($LASTEXITCODE -ne 1 -or (Compare-Object $live $replay -SyncWindow 0)) { throw "Native evidence replay differs" }
           exit 0
@@ -100,6 +105,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: release-inputs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install acceptance test dependencies
+        run: python -m pip install pytest hypothesis
       - name: Package all four binaries and verify the extracted skill
         run: |
           set -euo pipefail
@@ -127,7 +137,8 @@ jobs:
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
           probe="$skill/bin/qualityprobe-cli"
           "$probe" specs export docs/specs --output .ai/specs.tsv
-          cp tests/acceptance/plan.tsv .ai/plan.tsv
+          export QUALITYPROBE_CLI="$skill/assets/linux-x86_64/qualityprobe-cli"
+          export QUALITYPROBE_PYTHON="$(command -v python)"
           "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
           "$probe" coverage --design docs/specs > .ai/report.txt
           cmp "$RUNNER_TEMP/live-report" .ai/report.txt

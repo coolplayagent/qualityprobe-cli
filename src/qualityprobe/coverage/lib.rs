@@ -4,7 +4,7 @@ pub mod audit;
 pub mod design;
 pub mod domain;
 pub mod infrastructure;
-pub mod plan;
+mod junit;
 
 #[cfg(test)]
 mod tests;

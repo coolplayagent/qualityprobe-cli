@@ -1,0 +1,9 @@
+<testsuite name="acceptance" tests="1" failures="0" errors="0" skipped="0">
+  <properties>
+    <property name="qualityprobe.revision" value="fixture-v1"/>
+    <property name="qualityprobe.collected" value="1"/>
+  </properties>
+  <testcase classname="receipt" name="count">
+    <properties><property name="spec_id" value="A"/></properties>
+  </testcase>
+</testsuite>

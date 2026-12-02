@@ -19,8 +19,7 @@ pub enum Outcome {
     Pass,
     Fail,
     Ignored,
-    NotFound,
-    Unrecorded,
+    Error,
 }
 
 impl Outcome {
@@ -29,8 +28,7 @@ impl Outcome {
             Self::Pass => "pass",
             Self::Fail => "fail",
             Self::Ignored => "ignored",
-            Self::NotFound => "not-found",
-            Self::Unrecorded => "unrecorded",
+            Self::Error => "error",
         }
     }
 }
@@ -56,6 +54,17 @@ pub struct Entry {
 }
 
 impl Entry {
+    pub fn pending(&self) -> bool {
+        self.spec.source.is_some()
+            && (self.spec.id.ends_with("-Q") || self.spec.expectation.contains("【待定"))
+    }
+
+    pub fn reached(&self) -> bool {
+        self.assertions
+            .iter()
+            .any(|(_, result)| matches!(result, Outcome::Pass | Outcome::Fail))
+    }
+
     pub fn status(&self) -> Status {
         if self
             .assertions
@@ -65,12 +74,10 @@ impl Entry {
             return Status::Fail;
         }
         if self.assertions.is_empty()
-            || self.assertions.iter().any(|(_, result)| {
-                matches!(
-                    result,
-                    Outcome::Ignored | Outcome::NotFound | Outcome::Unrecorded
-                )
-            })
+            || self
+                .assertions
+                .iter()
+                .any(|(_, result)| matches!(result, Outcome::Ignored | Outcome::Error))
         {
             return Status::Missing;
         }
@@ -84,10 +91,21 @@ pub struct Report {
 }
 
 impl Report {
+    pub fn confirmed(&self) -> usize {
+        self.entries.iter().filter(|entry| !entry.pending()).count()
+    }
+
+    pub fn reached(&self) -> usize {
+        self.entries
+            .iter()
+            .filter(|entry| !entry.pending() && entry.reached())
+            .count()
+    }
+
     pub fn covered(&self) -> usize {
         self.entries
             .iter()
-            .filter(|entry| entry.status() == Status::Pass)
+            .filter(|entry| !entry.pending() && entry.status() == Status::Pass)
             .count()
     }
 }

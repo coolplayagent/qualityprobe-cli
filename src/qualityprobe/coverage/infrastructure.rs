@@ -1,13 +1,8 @@
-pub mod bazel;
-
 use crate::design::{self, SPEC_HEADER};
 use crate::domain::{Evidence, Outcome, Specification};
-use crate::plan::{Binding, Method, TestCase};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-
-pub const PLAN_HEADER: &str = "spec_id\tmethod\ttarget\tassertion";
 
 /// Only replace the destination after all bytes have been written.
 pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
@@ -117,19 +112,4 @@ pub fn read_evidence(path: &Path) -> Result<Vec<Evidence>, String> {
             })
         },
     )
-}
-
-pub fn read_plan(path: &Path) -> Result<Vec<Binding>, String> {
-    let text = contents(path)?;
-    let header = text
-        .lines()
-        .find(|l| !l.is_empty())
-        .filter(|l| *l == PLAN_HEADER);
-    rows(path, &text, header, |[spec_id, method, target, name]| {
-        Ok(Binding {
-            spec_id: spec_id.into(),
-            method: Method::parse(method)?,
-            case: TestCase::new(target, name)?,
-        })
-    })
 }

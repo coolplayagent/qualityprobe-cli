@@ -13,6 +13,8 @@ name = "qualityprobe-cli"
 path = "src/qualityprobe/main.rs"
 
 [dependencies]
+roxmltree = "0.21"
+sha2 = "0.10"
 tempfile = "3.27"
 pulldown-cmark = { version = "0.13", default-features = false }
 
