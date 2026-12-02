@@ -1,6 +1,8 @@
 # 工程与交付
 
-Rust 入口位于 `src/qualityprobe/main.rs`，Bazel 目标为 `//src/qualityprobe:qualityprobe-cli`。`//src/qualityprobe/coverage` 定义规格、测试绑定、执行与证据复核。设计解析使用 pulldown-cmark，属性测试使用 proptest。skill 的 `agents/` 目录定义独立 agent，当前只有设计约束审查，负责把设计文档梳理成带标记的需求表、生成 `specs.tsv` 并补四类缺口；agent 只是 Markdown 指引，清单仍由 CLI 的 `specs export` 生成，不需要新的 CLI 命令。
+Rust 入口位于 `src/qualityprobe/main.rs`，Bazel 目标为 `//src/qualityprobe:qualityprobe-cli`。`//src/qualityprobe/coverage` 定义规格、测试绑定、执行与证据复核。设计解析使用 pulldown-cmark，属性测试使用 proptest。
+
+skill 的 `agents/` 目录保存独立 agent 的 Markdown 指引。设计 spec 定位 agent 在独立会话中根据项目根目录和功能指引查找设计原文，主 agent 将返回的路径、章节和匹配依据交给后续分析。设计约束审查 agent 据此梳理带标记的需求表，调用 CLI 的 `specs export` 生成 `specs.tsv`，再复核四类设计缺口。
 
 根目录的 Bazel 规则组装 skill 内容、许可证和运行时。Linux x86_64 开发机可运行 `bazel test //...` 和 `bazel build -c opt //:host_skill_archive`，取得供本机验收的归档。完整发布使用 `//:skill_archive`，从 `release-inputs/<平台>/` 读取四个原生构建产物，组装到归档的 `qualityprobe-cli/assets/<平台>/`。
 
