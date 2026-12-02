@@ -149,6 +149,7 @@ pub fn parse_file(text: &str, file: &Path) -> Result<Vec<Discovered>, String> {
 fn attribute_on(line: &str) -> Option<Result<(String, Method, Option<String>), String>> {
     let rest = line.trim_start().strip_prefix("#[qualityprobe::spec(")?;
     let (args, _) = rest.split_once(']')?;
+    let args = args.trim_end().strip_suffix(')')?;
     let invalid = || format!("expected `#[qualityprobe::spec(\"ID\", method)]`, got {line:?}");
     let mut parts = args.split(',');
     let id = parts.next()?.trim();
