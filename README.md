@@ -6,7 +6,7 @@
 
 ## 第一次使用
 
-1. **选择与你的 CLI 匹配的文档。** 本页介绍当前分支的 Python 验收流程，运行 `qualityprobe-cli --help` 可以看到 `verify` 的 `--tests` 和 `--junit` 参数。已发布的 `v0.4.0` 使用 Bazel/Rust 流程。要体验本页功能，可以使用当前分支构建的 CLI。[v0.4.0 使用文档](https://github.com/stevetdp/qualityprobe-cli/blob/v0.4.0/docs/coverage.md) · [从当前源码构建](docs/acceptance.md#构建当前分支)
+1. **选择与你的 CLI 匹配的文档。** 本页介绍从 `v0.5.0` 开始提供的 Python 验收流程，运行 `qualityprobe-cli --help` 可以看到 `verify` 的 `--tests` 和 `--junit` 参数。已发布的 `v0.4.0` 使用 Bazel/Rust 流程。使用本页功能可下载 v0.5.0 的同版本 skill 包。[v0.4.0 使用文档](https://github.com/stevetdp/qualityprobe-cli/blob/v0.4.0/docs/coverage.md) · [从当前源码构建](docs/acceptance.md#构建当前分支)
 2. **安装 skill。** 可使用本机构建的 skill 包，也可从 Release 下载与你要运行的流程匹配的 `qualityprobe-cli-vX.Y.Z.tar.gz`，解压到 coding agent 的 skills 目录。例如 Codex 的入口为 `~/.codex/skills/qualityprobe-cli/SKILL.md`。一个发布包同时包含 Linux 和 Windows 的 x86_64、ARM64 可执行文件，按 `assets/<平台>/` 存放。Linux 和 WSL 可直接使用包内的 `bin/qualityprobe-cli` 启动器。[发布包与校验和](https://github.com/stevetdp/qualityprobe-cli/releases) · [各平台的启动路径](skills/qualityprobe-cli/SKILL.md#在消费项目中验收)
 3. **给 agent 一个具体功能。** 在待测项目根目录发出下面这样的请求，或跟着快速上手手动运行。消费项目可以使用任意实现语言。运行 Python 属性测试需准备 pytest 和 Hypothesis，仅导入原生 JUnit XML 或离线复核时只需预编译 CLI。[跟做一次验收](docs/quickstart.md)
 

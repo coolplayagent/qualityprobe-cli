@@ -36,7 +36,7 @@ pkg_tar(
     name = "skill_archive",
     srcs = [":release_assets", ":linux_launcher", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
-    out = "qualityprobe-cli-v0.4.0.tar.gz",
+    out = "qualityprobe-cli-v0.5.0.tar.gz",
     package_dir = "qualityprobe-cli",
     tags = ["manual"],
 )

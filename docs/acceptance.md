@@ -56,10 +56,10 @@ head -n 2 live.txt
 
 ## 离线复核已发布的证据
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.4.0` 为例，在 Linux 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/stevetdp/qualityprobe-cli/releases)
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.5.0` 为例，在 Linux 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/stevetdp/qualityprobe-cli/releases)
 
 ```sh
-tag=v0.4.0
+tag=v0.5.0
 dist=$(mktemp -d)
 gh release download "$tag" --repo stevetdp/qualityprobe-cli --dir "$dist" \
   --pattern "qualityprobe-cli-$tag.tar.gz" \

@@ -2,7 +2,7 @@
 
 用 Python 自带的 `python -m json.tool` 作为待测程序。先验证合法输入格式化后能否保留数据，再验证命令是否拒绝非法输入。本例从命令行送入数据，并检查进程实际返回的内容和退出状态。
 
-需要支持 `verify --tests` 的 qualityprobe-cli，以及可以创建虚拟环境的 Python 3。下文假设 `probe` 已设为 CLI 的绝对路径，在同一个终端中操作。使用发布包时，Linux 可设置 `probe="$HOME/.codex/skills/qualityprobe-cli/bin/qualityprobe-cli"`。如果手头是 v0.4.0，可先构建当前源码。[构建当前分支](acceptance.md#构建当前分支)
+需要支持 `verify --tests` 的 qualityprobe-cli，以及可以创建虚拟环境的 Python 3。下文假设 `probe` 已设为 CLI 的绝对路径，在同一个终端中操作。使用发布包时，Linux 可设置 `probe="$HOME/.codex/skills/qualityprobe-cli/bin/qualityprobe-cli"`。可下载 v0.5.0 的 skill 包，也可从源码构建。[v0.5.0 发布包](https://github.com/stevetdp/qualityprobe-cli/releases/tag/v0.5.0) · [构建当前分支](acceptance.md#构建当前分支)
 
 ## 准备一个消费项目
 
