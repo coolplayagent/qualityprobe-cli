@@ -21,7 +21,7 @@ description: 为开发中的功能需求编写验收测试，或按设计章节�
 
 编写生成器、选择独立预期或复核跨模块边界时，参见[测试设计与反例示例](references/test-design.md)。
 
-用四列 `plan.tsv` 将规格编号、方法、具体 Bazel 测试目标和完整 Rust 用例名关联起来。一条规格可绑定多个必需测试；共享用例可以绑定多条规格。测试数据、预期值和断言名称必须与规格内容相符。多 agent 协作时，可由一个 agent 从原文设计用例，另一个检查断言与执行证据是否足以支撑结论。
+用 `#[qualityprobe::spec("编号", method)]` 把测试函数绑定到规格，`method` 取 `example`、`property` 或 `integration`。属性宏来自同名的 `qualityprobe` crate，它只为函数添加 `#[test]`，绑定关系留在源码里由 CLI 扫描。一条规格可绑定多个必需测试；共享用例可以绑定多条规格。测试数据、预期值和断言名称必须与规格内容相符。多 agent 协作时，可由一个 agent 从原文设计用例，另一个检查断言与执行证据是否足以支撑结论。
 
 ## 在消费项目中验收
 
@@ -49,13 +49,21 @@ $probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe
 "$probe" specs check "$design" .ai/specs.tsv
 ```
 
-根据生成的编号和项目真实用例编写 `.ai/plan.tsv`。表头依次为 `spec_id`、`method`、`target`、`assertion`，用制表符分隔。已有经确认的计划时先核对并复用。计划中的每项都应能在项目内定位到具体目标与测试函数。
+把 `qualityprobe` crate 加为开发依赖，然后在测试函数上标注属性。CLI 扫描项目内的 `.rs` 文件，跳过构建产物与版本库目录，并按测试所在目录推导 Bazel 标签 `//目录:目录`。目录名与目标名不一致时，在属性里写 `target = "//pkg:target"`；整个项目的标签固定时用 `--target`，源码不在根目录时用 `--sources`。
+
+```rust
+#[qualityprobe::spec("FLATTEN-01", property)]
+fn same_image_skips_flatten() { /* ... */ }
+
+#[qualityprobe::spec("DIST-01", integration, target = "//:installed_skill_test")]
+fn archive_runs_outside_the_repository() { /* ... */ }
+```
 
 ```sh
 "$probe" verify --design "$design"
 "$probe" coverage --design "$design"
 ```
 
-`verify` 运行计划中的测试，将本次完整执行的结果写入 `.ai/evidence.tsv`，同时在 `.ai/runs/` 保留计划、证据和日志。`coverage` 从同一项目读取 `.ai/specs.tsv`、`.ai/plan.tsv` 和 `.ai/evidence.tsv`，可以离线复核。
+`verify` 扫描属性得到绑定，运行对应测试，将本次完整执行的结果写入 `.ai/evidence.tsv`，同时在 `.ai/runs/` 保留证据和日志。`coverage` 从同一项目读取 `.ai/specs.tsv` 和 `.ai/evidence.tsv`，可以离线复核。
 
 全部覆盖返回 0，存在失败或缺失返回 1，输入漂移、日志不符或工具错误返回 2。遇到 2 时先处理本次错误，顶层证据仍对应上次完整执行。向用户报告覆盖分数、失败或缺失的规格编号、原文章节及对应日志。

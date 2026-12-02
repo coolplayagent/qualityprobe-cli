@@ -24,10 +24,10 @@
   <h2>在自己的项目中使用</h2>
   <p>将 skill 包解压到 <code>~/.codex/skills/</code>。Linux 把 <code>probe</code> 设为安装目录内 <code>bin/qualityprobe-cli</code> 的绝对路径。Windows 从 <code>assets/windows-x86_64/</code> 或 <code>assets/windows-aarch64/</code> 运行 <code>qualityprobe-cli.exe</code>。以下为 Linux 用法，<code>design</code> 指向当前项目的 Markdown 设计源。</p>
   <pre><code>"$probe" specs export "$design" --output .ai/specs.tsv
-# 将规格编号和项目测试名写入 .ai/plan.tsv
+# 测试函数用 #[qualityprobe::spec("编号", method)] 声明它证明哪条规格
 "$probe" verify --design "$design"
 "$probe" coverage --design "$design"</code></pre>
-  <p>最新证据位于 <code>.ai/evidence.tsv</code>。运行日志和对应的测试计划按批次保存在 <code>.ai/runs/</code>。</p>
+  <p>最新证据位于 <code>.ai/evidence.tsv</code>。运行日志按批次保存在 <code>.ai/runs/</code>。</p>
   <h2>复核本次发布</h2>
   <nav><a href="report.txt">逐条验收报告</a>
        <a href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-acceptance-@TAG@.tar.gz">下载设计与证据</a>

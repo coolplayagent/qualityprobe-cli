@@ -13,26 +13,24 @@
 | 文件 | 每行字段，按顺序 | 核对方式 |
 |---|---|---|
 | `specs.tsv` | `spec_id, source_doc, section, module, description` | 文档为相对设计根目录的路径，章节为完整标题路径。编号、模块和功能描述由需求表提供。 |
-| `plan.tsv` | `spec_id, method, target, assertion` | 审批每个编号需要的全部断言。方法为 `example`、`property` 或 `integration`，目标是具体 Rust 测试标签，断言为完整用例名。 |
-| `evidence.tsv` | `spec_id, source_doc, section, module, description, method, target, assertion, result, log` | 前五项逐字段匹配设计，其后按计划匹配测试。日志路径相对证据文件，CLI 重新读取测试名、用例数量及退出状态核对结果。 |
+| `evidence.tsv` | `spec_id, source_doc, section, module, description, method, target, assertion, result, log` | 前五项逐字段匹配设计，其后是执行时扫描到的绑定。日志路径相对证据文件，CLI 重新读取测试名、用例数量及退出状态核对结果。 |
 
-实际文件以制表符分列，使用区分大小写的英文表头。接受 CRLF 和空行。空字段、行内控制字符、未知编号或方法均返回输入错误。测试计划也兼容相同四列的无表头文件。
+绑定不单独成文件。测试函数上的 `#[qualityprobe::spec("编号", method)]` 是唯一来源：`verify` 扫描源码得到绑定并执行，`coverage` 从 `evidence.tsv` 还原绑定并复核日志。实际文件以制表符分列，使用区分大小写的英文表头。接受 CRLF 和空行。空字段、行内控制字符、未知编号或方法均返回输入错误。
 
 ## 3 运行与复核
 
 ```sh
 qualityprobe-cli specs export docs/specs --output .ai/specs.tsv
 qualityprobe-cli specs check docs/specs .ai/specs.tsv
-# 将本项目的规格 ID 与真实用例绑定到 .ai/plan.tsv
 qualityprobe-cli verify --design docs/specs
 qualityprobe-cli coverage --design docs/specs
 ```
 
-在消费项目根目录运行以上命令，将 `docs/specs` 换成实际设计源。`--output` 自动创建父目录，成功导出后原子替换清单。项目模式读取 `.ai/plan.tsv`，每次完整运行原子更新 `.ai/evidence.tsv` 并保留 `.ai/runs/<批次>/`。日志路径从所读证据文件的目录解析。执行错误时旧证据仍归上次完整运行。
+在消费项目根目录运行以上命令，将 `docs/specs` 换成实际设计源。`--output` 自动创建父目录，成功导出后原子替换清单。`verify` 默认扫描项目根目录下的 `.rs` 文件，`--sources DIR` 可改为其他目录，`--target LABEL` 可为所有未声明 `target = "..."` 的测试指定同一个 Bazel 标签。扫描跳过点开头的目录、`target`、`bazel-*`、`node_modules`、`__pycache__`、`build`、`dist`、`out` 等各语言的构建产物目录。项目模式每次完整运行原子更新 `.ai/evidence.tsv` 并保留 `.ai/runs/<批次>/`。日志路径从所读证据文件的目录解析。执行错误时旧证据仍归上次完整运行。
 
-`verify` 对每个唯一的目标和用例名调用 `bazel test`，使用精确过滤、单次尝试及实际执行。可用 `QUALITYPROBE_BAZEL` 指定 Bazel 或 Bazelisk 的可执行文件。支持 Rust 标准 libtest 输出。若工具无法启动、构建失败或输出无法识别，命令返回 2。`--run-dir` 指定一个新的运行目录，父目录须存在；完整采集后才发布 `evidence.tsv`。失败用例的输出包含断言诊断，proptest 找到的缩减输入保存在对应日志中。
+`verify` 对每个唯一的目标和用例名调用 `bazel test`，使用精确过滤、单次尝试及实际执行。可用 `QUALITYPROBE_BAZEL` 指定 Bazel 或 Bazelisk 的可执行文件。支持 Rust 标准 libtest 输出。若工具无法启动、构建失败或输出无法识别，命令返回 2。完整采集后才发布 `evidence.tsv`。失败用例的输出包含断言诊断，proptest 找到的缩减输入保存在对应日志中。
 
-`coverage` 接受已批准的 `--plan`。省略时读取证据同目录的 `plan.tsv`。规格至少绑定一项测试且所有计划断言通过才计入分子。任一断言失败即 `FAIL`；没有绑定、忽略、用例名未匹配或证据缺行均为 `MISSING`。同一条目可同时展示通过和缺失的断言。全部通过返回 0，失败或缺失返回 1，输入错误返回 2。报告显示实际使用的设计位置，日志路径相对证据目录。复核结果依赖提交审核的日志来源。
+`coverage` 从 `evidence.tsv` 还原绑定并复核日志。规格至少绑定一项测试且全部断言通过才计入分子。任一断言失败即 `FAIL`；没有绑定、忽略、用例名未匹配或证据缺行均为 `MISSING`。同一条目可同时展示通过和缺失的断言。全部通过返回 0，失败或缺失返回 1，输入错误返回 2。报告显示实际使用的设计位置，日志路径相对证据目录。复核结果依赖提交审核的日志来源。
 
 ## 4 旧版输入
 
