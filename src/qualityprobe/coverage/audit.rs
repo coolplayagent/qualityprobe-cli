@@ -1,215 +1,201 @@
-//! Record one test run and review its evidence against the approved plan.
-use crate::application::assess_bindings;
+//! Publish a run only after its archived inputs reproduce the live verdict.
+use crate::application::assess;
 use crate::design;
-use crate::domain::{Outcome, Report, Specification};
-use crate::infrastructure::{bazel, contents, rows, write_atomic, PLAN_HEADER};
-use crate::plan::{Binding, Method, TestCase};
-use std::collections::HashMap;
+use crate::domain::{Report, Specification};
+use crate::infrastructure::{contents, rows, write_atomic};
+use crate::junit;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 
-pub const EVIDENCE_HEADER: &str =
-    "spec_id\tsource_doc\tsection\tmodule\tdescription\tmethod\ttarget\tassertion\tresult\tlog";
+const INDEX: &str = "run\tsources_sha256";
+const SOURCES: &str = "file\tsha256";
+const PYTEST: &str = include_str!("pytest_runner.py");
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
-    fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
-pub enum Destination<'a> {
-    NewRun(&'a Path),
-    Project(&'a Path),
+fn record(
+    dir: &Path,
+    name: &str,
+    bytes: &[u8],
+    files: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
+    fs::write(dir.join(name), bytes).map_err(|e| format!("{name}: {e}"))?;
+    files.insert(name.into(), digest(bytes));
+    Ok(())
 }
 
-struct Recording {
-    dir: PathBuf,
-    project_index: Option<PathBuf>,
-    log_prefix: String,
-    rows: Vec<(String, String)>,
-}
-
-impl Recording {
-    fn new(destination: Destination<'_>, bindings: &[Binding]) -> Result<Self, String> {
-        let (dir, project_index, log_prefix) = match destination {
-            Destination::NewRun(path) => {
-                fs::create_dir(path).map_err(|e| {
-                    format!("could not create new run directory {}: {e}", path.display())
-                })?;
-                (path.to_owned(), None, String::new())
-            }
-            Destination::Project(path) => {
-                let runs = path.join("runs");
-                fs::create_dir_all(&runs).map_err(|e| format!("{}: {e}", runs.display()))?;
-                let dir = tempfile::Builder::new()
-                    .prefix("run-")
-                    .tempdir_in(&runs)
-                    .map_err(|e| format!("{}: {e}", runs.display()))?
-                    .keep();
-                let name = dir
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .ok_or("invalid run directory name")?;
-                let prefix = format!("runs/{name}/");
-                (dir, Some(path.join("evidence.tsv")), prefix)
-            }
-        };
-        fs::create_dir(dir.join("logs")).map_err(|e| e.to_string())?;
-        let mut plan = format!("{PLAN_HEADER}\n");
-        for b in bindings {
-            plan.push_str(
-                &[&b.spec_id, b.method.name(), b.case.target(), b.case.name()].join("\t"),
-            );
-            plan.push('\n');
+fn run_python(tests: &Path, dir: &Path, revision: &str) -> Result<(), String> {
+    if !tests.is_file() && !tests.is_dir() {
+        return Err(format!(
+            "expected a Python test directory or file: {}",
+            tests.display()
+        ));
+    }
+    let python = std::env::var_os("QUALITYPROBE_PYTHON").unwrap_or_else(|| {
+        if cfg!(windows) {
+            "python".into()
+        } else {
+            "python3".into()
         }
-        write(&dir.join("plan.tsv"), &plan)?;
-        Ok(Self {
-            dir,
-            project_index,
-            log_prefix,
-            rows: Vec::new(),
-        })
+    });
+    let log = dir.join("pytest.log");
+    let out = fs::File::create(&log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    let status = Command::new(&python)
+        .arg("-c")
+        .arg(PYTEST)
+        .arg(tests)
+        .arg(dir)
+        .arg(revision)
+        .env_remove("PYTEST_ADDOPTS")
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdout(Stdio::from(out))
+        .stderr(Stdio::from(err))
+        .status()
+        .map_err(|e| format!("could not start {python:?}: {e}"))?;
+    if !status.success() {
+        let output = contents(&log)?;
+        return Err(format!(
+            "pytest collection or execution failed ({status})\n{output}"
+        ));
     }
-
-    fn append(
-        &mut self,
-        spec: &Specification,
-        binding: &Binding,
-        outcome: Outcome,
-        log: &str,
-    ) -> Result<(), String> {
-        let mut row = design::fields(spec)?.to_vec();
-        row.extend([
-            binding.method.name(),
-            binding.case.target(),
-            binding.case.name(),
-            outcome.name(),
-        ]);
-        self.rows.push((row.join("\t"), log.to_owned()));
-        Ok(())
-    }
-
-    fn render(&self, prefix: &str) -> String {
-        let mut tsv = format!("{EVIDENCE_HEADER}\n");
-        for (fields, log) in &self.rows {
-            tsv.push_str(fields);
-            tsv.push('\t');
-            tsv.push_str(prefix);
-            tsv.push_str(log);
-            tsv.push('\n');
-        }
-        tsv
-    }
-
-    fn finish(self) -> Result<(), String> {
-        write_atomic(&self.dir.join("evidence.tsv"), &self.render(""))?;
-        if let Some(index) = &self.project_index {
-            write_atomic(index, &self.render(&self.log_prefix))?;
-        }
-        Ok(())
-    }
+    Ok(())
 }
 
 pub fn verify(
     specs: Vec<Specification>,
-    bindings: Vec<Binding>,
-    destination: Option<Destination<'_>>,
-    mut run: impl FnMut(&TestCase) -> Result<bazel::Execution, String>,
+    tests: Option<&Path>,
+    native: &[PathBuf],
+    revision: Option<&str>,
 ) -> Result<Report, String> {
-    if destination.is_some() && specs.iter().any(|s| s.source.is_none()) {
-        return Err("recording an auditable run requires source-bound specifications".into());
+    if !native.is_empty() && revision.is_none() {
+        return Err(
+            "--junit requires --revision with the build ID of the implementation under test".into(),
+        );
     }
-    let mut recording = destination
-        .map(|p| Recording::new(p, &bindings))
-        .transpose()?;
-    let mut results = HashMap::<TestCase, (Outcome, Option<String>)>::new();
-    let report = assess_bindings(specs, bindings, |spec, binding| {
-        let number = results.len() + 1;
-        let (outcome, path) = match results.entry(binding.case.clone()) {
-            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                let result = run(&binding.case)?;
-                let path = if let Some(r) = &recording {
-                    let name = format!("logs/{number:04}.log");
-                    write(&r.dir.join(&name), &result.log)?;
-                    Some(name)
-                } else {
-                    None
-                };
-                e.insert((result.outcome, path))
-            }
-        };
-        if let (Some(r), Some(log)) = (&mut recording, path.as_deref()) {
-            r.append(spec, binding, *outcome, log)?;
-            return Ok((*outcome, Some(format!("{}{log}", r.log_prefix))));
+    let project = Path::new(".ai");
+    let runs = project.join("runs");
+    fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
+    let temp = tempfile::Builder::new()
+        .prefix("run-")
+        .tempdir_in(&runs)
+        .map_err(|e| e.to_string())?;
+    let dir = temp.path();
+    let run = dir.file_name().unwrap().to_str().unwrap();
+    let revision = revision.unwrap_or(run);
+    if revision.trim() != revision || revision.is_empty() || revision.chars().any(char::is_control)
+    {
+        return Err("expected a nonempty one-line revision".into());
+    }
+    let mut files = BTreeMap::new();
+    record(dir, "revision.txt", revision.as_bytes(), &mut files)?;
+    record(
+        dir,
+        "specs.tsv",
+        design::export(&specs)?.as_bytes(),
+        &mut files,
+    )?;
+    for (i, path) in native.iter().enumerate() {
+        let xml = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        record(dir, &format!("native-{i}.xml"), &xml, &mut files)?;
+    }
+    if let Some(path) = tests {
+        run_python(path, dir, revision)?;
+        for name in ["pytest.xml", "pytest.log"] {
+            let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
+            files.insert(name.into(), digest(&bytes));
         }
-        Ok((*outcome, path.clone()))
-    })?;
-    if let Some(r) = recording {
-        r.finish()?;
+    }
+    let mut sources = format!("{SOURCES}\n");
+    for (name, checksum) in files {
+        sources.push_str(&format!("{name}\t{checksum}\n"));
+    }
+    write_atomic(&dir.join("sources.tsv"), &sources)?;
+    let seal = digest(sources.as_bytes());
+    let report = replay(specs, dir, &seal)?;
+    write_atomic(&dir.join("evidence.tsv"), &format!("{INDEX}\n.\t{seal}\n"))?;
+    let index = format!("{INDEX}\nruns/{run}\t{seal}\n");
+    let _archived = temp.keep();
+    write_atomic(&project.join("evidence.tsv"), &index)?;
+    Ok(report)
+}
+
+fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, String> {
+    let path = dir.join("sources.tsv");
+    let sources = contents(&path)?;
+    if digest(sources.as_bytes()) != seal {
+        return Err("run source inventory checksum mismatch".into());
+    }
+    let mut files = BTreeMap::new();
+    for (name, hash) in rows(&path, &sources, Some(SOURCES), |[name, hash]| {
+        Ok((name.to_owned(), hash.to_owned()))
+    })? {
+        if Path::new(&name).components().count() != 1
+            || !matches!(
+                Path::new(&name).components().next(),
+                Some(Component::Normal(_))
+            )
+        {
+            return Err("invalid run source path".into());
+        }
+        let bytes = fs::read(dir.join(&name)).map_err(|e| format!("{name}: {e}"))?;
+        if digest(&bytes) != hash {
+            return Err(format!("{name}: run source checksum mismatch"));
+        }
+        if files.insert(name, bytes).is_some() {
+            return Err("duplicate run source".into());
+        }
+    }
+    if files.remove("specs.tsv").as_deref() != Some(design::export(&specs)?.as_bytes()) {
+        return Err("archived specifications differ from the current design baseline".into());
+    }
+    let revision = files.remove("revision.txt").ok_or("missing run revision")?;
+    let revision = std::str::from_utf8(&revision).map_err(|e| e.to_string())?;
+    if files.remove("pytest.log").is_some() != files.contains_key("pytest.xml") {
+        return Err("incomplete pytest evidence".into());
+    }
+    let mut evidence = Vec::new();
+    for (name, raw) in files {
+        if name != "pytest.xml" && !(name.starts_with("native-") && name.ends_with(".xml")) {
+            return Err(format!("unexpected run source {name}"));
+        }
+        let xml = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
+        evidence.extend(junit::evidence(xml, revision, &name).map_err(|e| format!("{name}: {e}"))?);
+    }
+    let report = assess(specs, evidence)?;
+    if let Some(entry) = report
+        .entries
+        .iter()
+        .find(|e| e.pending() && !e.assertions.is_empty())
+    {
+        return Err(format!("evidence bound to pending spec {}", entry.spec.id));
     }
     Ok(report)
 }
 
-pub fn review(
-    specs: Vec<Specification>,
-    bindings: Vec<Binding>,
-    path: &Path,
-) -> Result<Report, String> {
-    let base = path.parent().unwrap_or(Path::new("."));
-    let by_id: HashMap<_, _> = specs.iter().map(|s| (s.id.as_str(), s)).collect();
-    let evidence = rows(
-        path,
-        &contents(path)?,
-        Some(EVIDENCE_HEADER),
-        |[id, doc, section, module, description, method, target, assertion, result, log]| {
-            let spec = by_id
-                .get(id)
-                .ok_or_else(|| format!("evidence references unknown specification '{id}'"))?;
-            if design::fields(spec)? != [id, doc, section, module, description] {
-                return Err(format!("{id}: evidence metadata differs from the design"));
-            }
-            let binding = Binding {
-                spec_id: id.into(),
-                method: Method::parse(method)?,
-                case: TestCase::new(target, assertion)?,
-            };
-            if !Path::new(log)
-                .components()
-                .all(|c| matches!(c, Component::Normal(_)))
-            {
-                return Err(format!("expected a relative run log path, got '{log}'"));
-            }
-            let observed = bazel::replay(&binding.case, &contents(&base.join(log))?)
-                .map_err(|e| format!("{log}: {e}"))?;
-            if observed.name() != result {
-                return Err(format!(
-                    "{id}: declared {result}, log shows {}",
-                    observed.name()
-                ));
-            }
-            Ok((binding, (observed, log.to_owned())))
-        },
-    )?;
-    let mut records = HashMap::new();
-    for (binding, record) in evidence {
-        if let Some(previous) = records.insert(binding, record.clone()) {
-            if previous != record {
-                return Err("conflicting evidence for one planned binding".into());
-            }
-        }
-    }
-    let report = assess_bindings(specs, bindings, |_, b| {
-        Ok(records
-            .remove(b)
-            .map(|(result, log)| (result, Some(log)))
-            .unwrap_or((Outcome::Unrecorded, None)))
+pub fn review(specs: Vec<Specification>, evidence: &Path) -> Result<Report, String> {
+    let entries = rows(evidence, &contents(evidence)?, Some(INDEX), |[run, seal]| {
+        Ok((run.to_owned(), seal.to_owned()))
     })?;
-    if let Some(extra) = records.keys().next() {
-        return Err(format!(
-            "{}: unplanned evidence for {} {}",
-            extra.spec_id,
-            extra.case.target(),
-            extra.case.name()
-        ));
+    let [(run, seal)] = entries.as_slice() else {
+        return Err("expected exactly one archived run".into());
+    };
+    let path = Path::new(run);
+    let parts: Vec<_> = path.components().collect();
+    if run != "."
+        && !matches!(parts.as_slice(), [Component::Normal(runs), Component::Normal(id)]
+        if *runs == std::ffi::OsStr::new("runs") && id.to_string_lossy().starts_with("run-"))
+    {
+        return Err("expected a relative archived run path".into());
     }
-    Ok(report)
+    replay(
+        specs,
+        &evidence.parent().unwrap_or(Path::new(".")).join(run),
+        seal,
+    )
 }

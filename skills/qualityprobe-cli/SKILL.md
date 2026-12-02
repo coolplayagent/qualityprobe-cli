@@ -1,6 +1,6 @@
 ---
 name: qualityprobe-cli
-description: 在消费项目中定位指定功能的设计 spec、编写验收测试或按设计章节审核漏测、失败和证据漂移时使用。可由设计约束审查 agent 把设计文档梳理成需求表，根据业务行为选择示例、属性或集成测试，通过包内 CLI 将 Markdown 规格关联到具名 Bazel/Rust 用例，在消费项目的 .ai/ 生成可复核的覆盖报告所需证据。
+description: 在消费项目中定位功能设计、从需求表生成功能清单，通过 Python 属性测试或原生 JUnit 证据验收真实实现，报告已确认规格的通过率、触达率、失败和缺失。
 ---
 
 # Qualityprobe CLI
@@ -26,12 +26,12 @@ description: 在消费项目中定位指定功能的设计 spec、编写验收�
 | 方法 | 选择与写法 |
 |---|---|
 | `example` | 有已知输入和具体结果时走真实入口，比较完整输出。覆盖示例应同时检查分数、缺失项及退出码。 |
-| `property` | 为一类输入写出依据规格可独立判断的性质。用 proptest 生成合法数据及刻意选择的边界，如重复和重排证据后完整报告相等。保留失败日志中的缩减反例。 |
+| `property` | 为一类输入写出依据规格可独立判断的性质。用 Hypothesis 生成合法数据及刻意选择的边界，如重复和重排证据后完整报告相等。保留失败日志中的缩减反例。 |
 | `integration` | 对跨模块的流程从用户入口执行，核对最终状态。例如解压发布包、运行 CLI，再检查逐项结果。 |
 
 编写生成器、选择独立预期或复核跨模块边界时，参见[测试设计与反例示例](references/test-design.md)。
 
-用四列 `plan.tsv` 将规格编号、方法、具体 Bazel 测试目标和完整 Rust 用例名关联起来。一条规格可绑定多个必需测试；共享用例可以绑定多条规格。测试数据、预期值和断言名称必须与规格内容相符。多 agent 协作时，设计约束审查 agent 在需求表之前建立清单并找缺口，一个 agent 从原文设计用例，另一个检查断言与执行证据是否足以支撑结论。
+[功能验收 agent](agents/functional-acceptance.md) 从设计原文推导断言，用 Python 调用消费项目真实的 CLI、服务或公开接口。在 `tests/qualityprobe/` 下的 pytest 测试上写 `@pytest.mark.spec("规格编号")`。可在同一标记中列出多个规格编号，前提是断言分别验证了每一条。若调用入口依赖项目语言内部接口，可复用原生测试的 [JUnit 报告](references/native-junit.md)。复核者检查每个断言能识别的具体错误实现。
 
 ## 在消费项目中验收
 
@@ -59,13 +59,13 @@ $probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe
 "$probe" specs check "$design" .ai/specs.tsv
 ```
 
-根据生成的编号和项目真实用例编写 `.ai/plan.tsv`。表头依次为 `spec_id`、`method`、`target`、`assertion`，用制表符分隔。已有经确认的计划时先核对并复用。计划中的每项都应能在项目内定位到具体目标与测试函数。
+使用 Python 验收的环境需安装 pytest，属性测试另需 Hypothesis。通过 `QUALITYPROBE_PYTHON` 可指定虚拟环境的解释器。默认发现目录为 `tests/qualityprobe/`，可用 `--tests 路径` 指定其他目录或文件。
 
 ```sh
 "$probe" verify --design "$design"
 "$probe" coverage --design "$design"
 ```
 
-`verify` 运行计划中的测试，将本次完整执行的结果写入 `.ai/evidence.tsv`，同时在 `.ai/runs/` 保留计划、证据和日志。`coverage` 从同一项目读取 `.ai/specs.tsv`、`.ai/plan.tsv` 和 `.ai/evidence.tsv`，可以离线复核。
+从消费项目根目录运行。仅导入原生报告的项目可直接用预编译 CLI。每批验收将规格快照、pytest 日志、原始报告和校验和保存在 `.ai/runs/`。最新完整批次由 `.ai/evidence.tsv` 指向，复核只需 CLI 和归档。
 
-全部覆盖返回 0，存在失败或缺失返回 1，输入漂移、日志不符或工具错误返回 2。遇到 2 时先处理本次错误，顶层证据仍对应上次完整执行。向用户报告覆盖分数、失败或缺失的规格编号、原文章节及对应日志。
+`Coverage` 统计所有关联断言通过的规格，`Reach` 统计实际得到业务断言通过或失败结论的规格。两者的分母都是已确认规格。报告逐项给出 PASS、FAIL、MISSING 或 PENDING、章节和用例。未确认或含待定值的条目另列。全部已确认项通过返回 0，部分失败、缺失或尚无已确认规格返回 1，输入和运行工具错误返回 2。

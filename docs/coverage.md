@@ -1,39 +1,33 @@
-# 规格与证据审核
+# 功能规格验收与证据复核
 
-## 1 确定设计基线
+## 从设计到验收
 
-在权威设计的对应 Markdown 章节放置 `<!-- qualityprobe:requirements -->`，下一段紧跟表格。表头用 `编号 | 模块 | 功能描述` 或 `ID | Module | Description`。按可独立验收的行为分配全局唯一的编号。其他说明和示例可照常写在表格外。[本项目的设计基线](specs/qualityprobe.spec.md)
-
-`qualityprobe-cli specs export DESIGN` 从 Markdown 生成 UTF-8 TSV。`DESIGN` 为目录时按相对路径排序并递归读取所有 `*.spec.md`；传文件时只核对该文档。`qualityprobe-cli specs check DESIGN SPECS.tsv` 按 ID 检查整个基线，报告丢失、多余、重复和字段变化。`verify` 和新版 `coverage` 会自动执行同一校对。`--design` 省略时，从清单所在目录查找设计。审批时固定源目录及版本，将批准的设计和测试计划纳入版本控制。
-
-设计评审要逐段检查正文中承诺的行为是否已经编号，再核对测试能否区分正确和错误实现。CLI 对已声明需求表、记录和测试日志做确定性核对；遗漏在自由文本中的隐含要求需要人工判断。
-
-## 2 审核哪些字段
-
-| 文件 | 每行字段，按顺序 | 核对方式 |
-|---|---|---|
-| `specs.tsv` | `spec_id, source_doc, section, module, description` | 文档为相对设计根目录的路径，章节为完整标题路径。编号、模块和功能描述由需求表提供。 |
-| `plan.tsv` | `spec_id, method, target, assertion` | 审批每个编号需要的全部断言。方法为 `example`、`property` 或 `integration`，目标是具体 Rust 测试标签，断言为完整用例名。 |
-| `evidence.tsv` | `spec_id, source_doc, section, module, description, method, target, assertion, result, log` | 前五项逐字段匹配设计，其后按计划匹配测试。日志路径相对证据文件，CLI 重新读取测试名、用例数量及退出状态核对结果。 |
-
-实际文件以制表符分列，使用区分大小写的英文表头。接受 CRLF 和空行。空字段、行内控制字符、未知编号或方法均返回输入错误。测试计划也兼容相同四列的无表头文件。
-
-## 3 运行与复核
+在设计章节的三列需求表前单独放置 `<!-- qualityprobe:requirements -->`。表头为「编号、模块、功能描述」或「ID、Module、Description」。每条行为可独立判定，编号在设计基线内唯一。目录输入读取所有 `*.spec.md`，也可传入一个 Markdown 文件。CLI 从表格导出编号、相对路径、完整章节、模块和行为，逐字段校对。需求评审负责确认正文中承诺的行为已经列入清单。
 
 ```sh
 qualityprobe-cli specs export docs/specs --output .ai/specs.tsv
 qualityprobe-cli specs check docs/specs .ai/specs.tsv
-# 将本项目的规格 ID 与真实用例绑定到 .ai/plan.tsv
 qualityprobe-cli verify --design docs/specs
 qualityprobe-cli coverage --design docs/specs
 ```
 
-在消费项目根目录运行以上命令，将 `docs/specs` 换成实际设计源。`--output` 自动创建父目录，成功导出后原子替换清单。项目模式读取 `.ai/plan.tsv`，每次完整运行原子更新 `.ai/evidence.tsv` 并保留 `.ai/runs/<批次>/`。日志路径从所读证据文件的目录解析。执行错误时旧证据仍归上次完整运行。
+把 pytest 用例放在消费项目的 `tests/qualityprobe/`，用 `@pytest.mark.spec("编号")` 绑定真实断言。用 `--tests` 可指定其他目录或文件，`QUALITYPROBE_PYTHON` 可指定包含 pytest 和 Hypothesis 的解释器。默认目录不存在时仅审核所提供的原生证据。无测试的规格仍会列出。项目也可导入当前构建的具名 JUnit 结果，见[原生报告约定](../skills/qualityprobe-cli/references/native-junit.md)。
 
-`verify` 对每个唯一的目标和用例名调用 `bazel test`，使用精确过滤、单次尝试及实际执行。可用 `QUALITYPROBE_BAZEL` 指定 Bazel 或 Bazelisk 的可执行文件。支持 Rust 标准 libtest 输出。若工具无法启动、构建失败或输出无法识别，命令返回 2。`--run-dir` 指定一个新的运行目录，父目录须存在；完整采集后才发布 `evidence.tsv`。失败用例的输出包含断言诊断，proptest 找到的缩减输入保存在对应日志中。
+## 规格通过率与触达率
 
-`coverage` 接受已批准的 `--plan`。省略时读取证据同目录的 `plan.tsv`。规格至少绑定一项测试且所有计划断言通过才计入分子。任一断言失败即 `FAIL`；没有绑定、忽略、用例名未匹配或证据缺行均为 `MISSING`。同一条目可同时展示通过和缺失的断言。全部通过返回 0，失败或缺失返回 1，输入错误返回 2。报告显示实际使用的设计位置，日志路径相对证据目录。复核结果依赖提交审核的日志来源。
+分母始终为基线中的全部已确认规格。`-Q` 后缀或描述含 `【待定` 的条目显示为 PENDING，确认后重新导出清单。若没有已确认项，两个计数都为 0/0，结束状态为未完成。
 
-## 4 旧版输入
+| 指标 | 分子 |
+|---|---|
+| Coverage | 至少有一个关联断言且所有关联断言通过的规格数 |
+| Reach | 有一个或多个业务断言实际通过或失败的规格数 |
 
-`coverage SPECS.tsv EVIDENCE.tsv` 继续接受两列无表头清单（编号、描述）及三列无表头证据（编号、断言、`pass` 或 `fail`）。它按手工记录汇总，输出中标明 `legacy TSV`。指定 `--design` 或 `--plan` 时要求使用新版可溯源格式。
+Python 验收在测试主体中观察 pytest 重写的显式 `assert`。空用例或只有准备动作会列为缺失。若使用辅助库验证结果，请在测试主体断言其可观察输出；原生报告的断言有效性由产出测试的项目核实。业务断言失败显示 FAIL，优先于缺失。无用例、跳过或执行异常显示 MISSING。通过和跳过并存时，规格已经触达，仍缺完整通过证据。共享用例以及属性测试生成的多个样本均按规格去重。报告逐条列出章节、具名用例及证据来源。全部通过返回 0，失败、缺失或尚无已确认项返回 1，输入错误、采集失败或证据不一致返回 2。
+
+## 运行归档与复核
+
+`.ai/evidence.tsv` 原子指向一次完整验收的目录及其来源清单的 SHA-256。每批在 `.ai/runs/` 中保存规格快照、版本、实际收集的具名用例结果、原生 XML、pytest 控制台输出及文件摘要。没有显式指定版本时，Python 现场验收以独立运行批次标识。打开批次中的 `pytest.log` 查看 Hypothesis 的缩减反例。失败或缺失是可报告的结果。采集过程出错保留上一批可复核证据。
+
+离线复核从同一归档重新读原始结果，校验文件摘要及规格快照。复核单个历史批次可使用 `coverage SPECS.tsv RUN/evidence.tsv --design DESIGN` 并提供对应版本设计。摘要用于发现归档漂移。发布时用版本化证据包及其校验和标识来源。
+
+旧版无表头的两列规格和三列证据仍可用 `coverage SPECS.tsv EVIDENCE.tsv` 汇总，报告明确注明自报证据。旧版本的 Bazel 运行归档用对应版本 CLI 复核。迁移项目时从原始设计重新导出清单，为测试本身标注规格编号并生成新的执行证据。

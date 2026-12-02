@@ -1,3 +1,2 @@
 *.tsv text eol=lf
-tests/fixtures/coverage/logs/*.log text eol=lf
 skills/qualityprobe-cli/bin/* text eol=lf

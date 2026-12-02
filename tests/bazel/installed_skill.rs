@@ -14,23 +14,25 @@ fn install(name: &str) -> PathBuf {
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     let skill = root.join("qualityprobe-cli");
     let entrypoint = fs::read_to_string(skill.join("SKILL.md")).unwrap();
-    let locator = "agents/design-spec-locator.md";
-    assert!(entrypoint.contains(&format!("]({locator})")));
-    assert!(skill.join(locator).is_file());
+    for guide in [
+        "agents/design-spec-locator.md",
+        "agents/functional-acceptance.md",
+    ] {
+        assert!(entrypoint.contains(&format!("]({guide})")));
+        assert!(skill.join(guide).is_file());
+    }
     assert!(skill.join("LICENSE").is_file());
     assert!(!skill.join("examples").exists());
     let project = root.join("consumer");
     fs::create_dir_all(project.join("design")).unwrap();
-    fs::create_dir_all(project.join(".ai/logs")).unwrap();
+
     let fixture = Path::new("tests/fixtures/coverage");
     fs::copy(
         fixture.join("design/coverage.spec.md"),
         project.join("design/coverage.spec.md"),
     )
     .unwrap();
-    for name in ["plan.tsv", "evidence.tsv", "logs/0001.log"] {
-        fs::copy(fixture.join(name), project.join(".ai").join(name)).unwrap();
-    }
+    fs::copy(fixture.join("native.xml"), project.join("native.xml")).unwrap();
     cli(
         &project,
         &["specs", "export", ".", "--output", ".ai/specs.tsv"],
@@ -67,18 +69,28 @@ fn cli(project: &Path, args: &[&str], expected: i32) -> Output {
 #[test]
 fn archive_runs_outside_the_repository() {
     let project = install("install");
-    let result = cli(&project, &["coverage", "--design", "."], 1);
+    let result = cli(
+        &project,
+        &[
+            "verify",
+            "--design",
+            ".",
+            "--junit",
+            "native.xml",
+            "--revision",
+            "fixture-v1",
+        ],
+        1,
+    );
+    assert_eq!(
+        cli(&project, &["coverage", "--design", "."], 1).stdout,
+        result.stdout
+    );
     let report = String::from_utf8(result.stdout).unwrap();
-    assert_eq!(report.lines().next(), Some("Coverage: 1/2"));
+    assert!(report.starts_with("Coverage: 1/2\nReach: 1/2\n"));
     assert!(report.contains("PASS\tA\t重复或重排证据应保留完整报告"));
     assert!(report.contains("MISSING\tB\t缺少证据时应列出对应规格"));
-    assert!(
-        report.contains("design/coverage.spec.md § 规格覆盖验收 / 1 证据计数\tmodule: coverage")
-    );
-    assert!(report.contains("pass\tproperty //src/qualityprobe/coverage:coverage_tests tests::changing_evidence_order_and_multiplicity_preserves_the_report [logs/0001.log]"));
-    assert!(report.contains(
-        "unrecorded\tintegration //:installed_skill_test archive_runs_outside_the_repository"
-    ));
+    assert!(report.contains("native-0.xml receipt::count"));
 }
 
 #[test]
@@ -144,65 +156,33 @@ fn design_export_and_check_detect_drift_and_omitted_documents() {
 }
 
 #[test]
-fn coverage_checks_archived_evidence_against_the_plan_design_and_log() {
-    let project = install("evidence");
-    let path = project.join(".ai/evidence.tsv");
-    let original = fs::read_to_string(&path).unwrap();
-    let args = ["coverage", "--design", "."];
+fn incomplete_or_stale_import_preserves_previous_run() {
+    let project = install("integrity");
+    let import = [
+        "verify",
+        "--design",
+        ".",
+        "--junit",
+        "native.xml",
+        "--revision",
+        "fixture-v1",
+    ];
+    cli(&project, &import, 1);
+    let pointer = fs::read_to_string(project.join(".ai/evidence.tsv")).unwrap();
+    let xml = fs::read_to_string(project.join("native.xml")).unwrap();
     for (from, to) in [
-        ("\tpass\t", "\tfail\t"),
-        ("\tcoverage\t", "\tfake\t"),
-        ("\tproperty\t", "\texample\t"),
-        ("logs/0001.log", "logs/absent.log"),
-        ("tests::changing_evidence", "tests::another_case"),
+        ("fixture-v1", "old-build"),
+        ("value=\"1\"", "value=\"2\""),
+        ("value=\"A\"", "value=\"UNKNOWN\""),
     ] {
-        fs::write(&path, original.replace(from, to)).unwrap();
-        cli(&project, &args, 2);
+        fs::write(project.join("native.xml"), xml.replace(from, to)).unwrap();
+        cli(&project, &import, 2);
+        assert_eq!(
+            fs::read_to_string(project.join(".ai/evidence.tsv")).unwrap(),
+            pointer
+        );
     }
-    fs::write(&path, &original).unwrap();
-    let plan = project.join(".ai/plan.tsv");
-    let text = fs::read_to_string(&plan).unwrap();
-    fs::write(&plan, format!("{text}A\texample\t//:suite\tmissing_case\n")).unwrap();
-    let report = String::from_utf8(cli(&project, &args, 1).stdout).unwrap();
-    assert!(report.starts_with("Coverage: 0/2\n"));
-    assert!(report.contains("unrecorded\texample //:suite missing_case"));
-    fs::write(&plan, text.lines().next().unwrap()).unwrap();
-    cli(&project, &args, 2);
-}
-
-#[test]
-fn project_run_publishes_evidence_and_preserves_completed_history() {
-    let project = install("project-run");
-    let plan = project.join(".ai/plan.tsv");
-    fs::write(&plan, "spec_id\tmethod\ttarget\tassertion\n").unwrap();
-    let evidence = project.join(".ai/evidence.tsv");
-    fs::remove_file(&evidence).unwrap();
-    let verify = ["verify", "--design", "."];
-    let actual = cli(&project, &verify, 1);
-    assert_eq!(
-        cli(&project, &["coverage", "--design", "."], 1).stdout,
-        actual.stdout
-    );
-    let first = fs::read(&evidence).unwrap();
-    cli(&project, &verify, 1);
-    let runs = fs::read_dir(project.join(".ai/runs"))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(runs.len(), 2);
-    for run in runs {
-        assert_eq!(fs::read(run.path().join("evidence.tsv")).unwrap(), first);
-        assert!(run.path().join("plan.tsv").is_file());
-    }
-    fs::write(&plan, "invalid plan").unwrap();
-    cli(&project, &verify, 2);
-    assert_eq!(fs::read(evidence).unwrap(), first);
-    let specs = project.join(".ai/specs.tsv");
-    let original = fs::read(&specs).unwrap();
-    cli(
-        &project,
-        &["specs", "export", "absent", "--output", ".ai/specs.tsv"],
-        2,
-    );
-    assert_eq!(fs::read(specs).unwrap(), original);
+    let run = pointer.lines().nth(1).unwrap().split_once('\t').unwrap().0;
+    fs::write(project.join(".ai").join(run).join("native-0.xml"), "").unwrap();
+    cli(&project, &["coverage", "--design", "."], 2);
 }
