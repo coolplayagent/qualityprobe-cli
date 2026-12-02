@@ -4,14 +4,14 @@
 
 ## 构建当前分支
 
-从本仓库根目录执行。Linux x86_64 开发机用项目指定版本的 Bazel（或 Bazelisk）运行测试并打出本机 skill 包。安装包测试会从临时消费目录调用**已解压的** CLI，可发现漏装指引、启动器权限或相对路径错误。[Bazel 版本](../.bazelversion) · [安装包测试](../tests/bazel/installed_skill.rs)
+从本仓库根目录执行。Linux x86_64 开发机用项目指定版本的 Bazel（或 Bazelisk）运行测试并打出本机 skill 包。安装包测试会从临时消费目录调用**已解压的** CLI，可发现漏装指引、程序执行权限或相对路径错误。[Bazel 版本](../.bazelversion) · [安装包测试](../tests/bazel/installed_skill.rs)
 
 ```sh
 bazel test //...
 bazel build -c opt //:host_skill_archive
 work=$(mktemp -d)
 tar -xzf bazel-bin/host_skill_archive.tar.gz -C "$work"
-probe="$work/qualityprobe-cli/bin/qualityprobe-cli"
+probe="$work/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 "$probe" --help
 ```
 
@@ -27,7 +27,7 @@ probe="$work/qualityprobe-cli/bin/qualityprobe-cli"
 python3 -m venv "$work/venv"
 export QUALITYPROBE_PYTHON="$work/venv/bin/python"
 "$QUALITYPROBE_PYTHON" -m pip install pytest hypothesis
-export QUALITYPROBE_CLI="$work/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
+export QUALITYPROBE_CLI="$probe"
 
 mkdir -p "$work/consumer/docs" "$work/consumer/tests"
 cp -R docs/specs "$work/consumer/docs/"
@@ -52,14 +52,16 @@ head -n 2 live.txt
 | 汇总打包 | 下载四个 runner 的产物，组装成只有 `qualityprobe-cli/` 一个顶层目录的 skill 包。检查每个原生文件的 CPU 架构、可执行权限和字节一致性，然后从解压目录运行项目自身的完整验收。 |
 | 标签发布 | 将 skill 包、验收证据包和 `SHA256SUMS` 上传到同一 GitHub Release，再部署同版本的 Pages 报告。重试已有发布时，从已发布的证据包读取报告，保持页面与下载内容一致。 |
 
-`workflow_dispatch` 用于预演构建与验收，`vX.Y.Z` 标签触发正式发布。发布前应同步 Cargo 版本、Bazel 模块版本和归档文件名。[发布工作流](../.github/workflows/release.yml) · [下载与报告](https://coolplayagent.github.io/qualityprobe-cli/)
+维护者选定标签后，运行 `python3 packaging/set_release_version.py vX.Y.Z`，将示例标签换为实际版本。该命令一次更新 Cargo、Bazel、归档文件名和 `SKILL.md` 的 `metadata.version`。运行 `bazel test //...` 刷新 Bazel 锁文件，将变更提交到同一个版本提交，再为该提交打标签。
+
+`workflow_dispatch` 可预演构建与验收。推送 `vX.Y.Z` 标签触发正式发布。流水线检查标签与源码版本，并从打好的包内读取元信息，核对版本和四个平台的 `assets/` 目录。任一项不匹配都会在上传前报错。[发布工作流](../.github/workflows/release.yml) · [下载与报告](https://coolplayagent.github.io/qualityprobe-cli/)
 
 ## 离线复核已发布的证据
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.5.0` 为例，在 Linux 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.6.0` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
 
 ```sh
-tag=v0.5.0
+tag=v0.6.0
 dist=$(mktemp -d)
 gh release download "$tag" --repo coolplayagent/qualityprobe-cli --dir "$dist" \
   --pattern "qualityprobe-cli-$tag.tar.gz" \
@@ -69,7 +71,7 @@ sha256sum -c SHA256SUMS
 mkdir evidence
 tar -xzf "qualityprobe-cli-$tag.tar.gz"
 tar -xzf "qualityprobe-cli-acceptance-$tag.tar.gz" -C evidence
-probe="$dist/qualityprobe-cli/bin/qualityprobe-cli"
+probe="$dist/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 cd evidence
 "$probe" coverage --design docs/specs > replay.txt
 cmp .ai/report.txt replay.txt

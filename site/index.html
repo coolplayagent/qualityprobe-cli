@@ -22,7 +22,7 @@
   <nav><a class="button" href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-@TAG@.tar.gz">下载 skill 包</a>
        <a href="https://github.com/@REPO@/releases/tag/@TAG@">版本与校验和</a></nav>
   <h2>在自己的项目中使用</h2>
-  <p>将 skill 包解压到 <code>~/.codex/skills/</code>。Linux 把 <code>probe</code> 设为安装目录内 <code>bin/qualityprobe-cli</code> 的绝对路径。Windows 从 <code>assets/windows-x86_64/</code> 或 <code>assets/windows-aarch64/</code> 运行 <code>qualityprobe-cli.exe</code>。以下为 Linux 用法，<code>design</code> 指向当前项目的 Markdown 设计源。</p>
+  <p>将 skill 包解压到 <code>~/.codex/skills/</code>。Linux 按 CPU 架构将 <code>probe</code> 设为安装目录内 <code>assets/linux-x86_64/qualityprobe-cli</code> 或 <code>assets/linux-aarch64/qualityprobe-cli</code> 的绝对路径。Windows 从 <code>assets/windows-x86_64/</code> 或 <code>assets/windows-aarch64/</code> 运行 <code>qualityprobe-cli.exe</code>。以下为 Linux 用法，<code>design</code> 指向当前项目的 Markdown 设计源。</p>
   <pre><code>"$probe" specs export "$design" --output .ai/specs.tsv
 # 在 tests/qualityprobe/ 中用 @pytest.mark.spec("编号") 标记验收测试
 "$probe" verify --design "$design"

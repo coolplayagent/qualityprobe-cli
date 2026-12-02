@@ -108,8 +108,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install acceptance test dependencies
-        run: python -m pip install pytest hypothesis
+      - name: Install acceptance and package validation dependencies
+        run: python -m pip install pytest hypothesis PyYAML
       - name: Package all four binaries and verify the extracted skill
         run: |
           set -euo pipefail
@@ -117,6 +117,7 @@ jobs:
           tag="v$version"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
+          python packaging/set_release_version.py "$tag" --check
           printf 'build -c opt\n' > .bazelrc.local
           bazel test //...
           bazel build //:skill_archive
@@ -125,6 +126,21 @@ jobs:
           cp "bazel-bin/$archive" "$RUNNER_TEMP/release/"
           tar -xzf "$RUNNER_TEMP/release/$archive" -C "$RUNNER_TEMP/installed"
           skill="$RUNNER_TEMP/installed/qualityprobe-cli"
+          test ! -e "$skill/bin"
+          python - "$skill" "$version" <<'PY'
+          from pathlib import Path
+          import sys
+          import yaml
+
+          skill = Path(sys.argv[1])
+          frontmatter = (skill / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
+          metadata = yaml.safe_load(frontmatter)["metadata"]
+          if metadata["version"] != sys.argv[2]:
+              sys.exit("SKILL.md metadata.version must match the release version")
+          platforms = {name.strip() for name in metadata["platforms"].split(",")}
+          if platforms != {path.name for path in (skill / "assets").iterdir() if path.is_dir()}:
+              sys.exit("SKILL.md metadata.platforms must match the packaged assets")
+          PY
           check_asset() {
             local binary="$skill/assets/$1"
             test -x "$binary"
@@ -135,9 +151,9 @@ jobs:
           check_asset linux-aarch64/qualityprobe-cli 'ELF 64-bit.*aarch64'
           check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
-          probe="$skill/bin/qualityprobe-cli"
+          probe="$skill/assets/linux-x86_64/qualityprobe-cli"
           "$probe" specs export docs/specs --output .ai/specs.tsv
-          export QUALITYPROBE_CLI="$skill/assets/linux-x86_64/qualityprobe-cli"
+          export QUALITYPROBE_CLI="$probe"
           export QUALITYPROBE_PYTHON="$(command -v python)"
           "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
           "$probe" coverage --design docs/specs > .ai/report.txt

@@ -23,6 +23,7 @@ fn install(name: &str) -> PathBuf {
     }
     assert!(skill.join("LICENSE").is_file());
     assert!(!skill.join("examples").exists());
+    assert!(!skill.join("bin").exists());
     let project = root.join("consumer");
     fs::create_dir_all(project.join("design")).unwrap();
 
@@ -46,7 +47,7 @@ fn cli(project: &Path, args: &[&str], expected: i32) -> Output {
         project
             .parent()
             .unwrap()
-            .join("qualityprobe-cli/bin/qualityprobe-cli"),
+            .join("qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"),
     )
     .current_dir(project)
     .args(args)

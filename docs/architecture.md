@@ -36,4 +36,4 @@ flowchart LR
 
 ## 源码与发布包
 
-仓库的 `skills/qualityprobe-cli/` 保存 skill 入口、agent 指引和测试设计参考。组包时，Bazel 把 `packaging/linux-launcher.sh` 安装为可执行的 `qualityprobe-cli/bin/qualityprobe-cli`，用它选择本机 Linux 架构。目标 `//:host_skill_archive` 用于 Linux x86_64 开发机验收。发布目标 `//:skill_archive` 从 `release-inputs/<平台>/` 接收四个原生 runner 的二进制，装入同一个归档的 `qualityprobe-cli/assets/<平台>/`。[打包规则](../BUILD.bazel) · [构建和发布验收](acceptance.md)
+仓库的 `skills/qualityprobe-cli/` 保存 skill 入口、agent 指引和测试设计参考。安装后，消费项目从对应操作系统和 CPU 架构的 `assets/<平台>/` 目录直接运行 CLI。目标 `//:host_skill_archive` 用于 Linux x86_64 开发机验收。发布目标 `//:skill_archive` 从 `release-inputs/<平台>/` 接收四个原生 runner 的二进制，装入同一个归档的 `qualityprobe-cli/assets/<平台>/`。[打包规则](../BUILD.bazel) · [构建和发布验收](acceptance.md)

@@ -11,14 +11,6 @@ pkg_files(
 )
 
 pkg_files(
-    name = "linux_launcher",
-    srcs = ["packaging/linux-launcher.sh"],
-    attributes = pkg_attributes(mode = "0755"),
-    prefix = "bin",
-    renames = {"packaging/linux-launcher.sh": "qualityprobe-cli"},
-)
-
-pkg_files(
     name = "release_assets",
     srcs = [
         "release-inputs/linux-aarch64/qualityprobe-cli",
@@ -34,9 +26,9 @@ pkg_files(
 
 pkg_tar(
     name = "skill_archive",
-    srcs = [":release_assets", ":linux_launcher", ":skill_contents", "LICENSE"],
+    srcs = [":release_assets", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
-    out = "qualityprobe-cli-v0.5.0.tar.gz",
+    out = "qualityprobe-cli-v0.6.0.tar.gz",
     package_dir = "qualityprobe-cli",
     tags = ["manual"],
 )
@@ -51,7 +43,7 @@ pkg_files(
 
 pkg_tar(
     name = "host_skill_archive",
-    srcs = [":host_cli", ":linux_launcher", ":skill_contents", "LICENSE"],
+    srcs = [":host_cli", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
     package_dir = "qualityprobe-cli",
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],

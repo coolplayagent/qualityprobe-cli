@@ -1,6 +1,17 @@
 ---
 name: qualityprobe-cli
 description: 在消费项目中定位功能设计、从需求表生成功能清单，通过 Python 属性测试或原生 JUnit 证据验收真实实现，报告已确认规格的通过率、触达率、失败和缺失。
+metadata:
+  short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
+  version: "0.6.0"
+  author: stevetdp
+  maintainer: coolplayagent
+  license: MIT
+  homepage: https://coolplayagent.github.io/qualityprobe-cli/
+  repository: https://github.com/coolplayagent/qualityprobe-cli
+  documentation: https://github.com/coolplayagent/qualityprobe-cli/tree/main/docs
+  platforms: "linux-x86_64, linux-aarch64, windows-x86_64, windows-aarch64"
+  runtime: Python 验收使用 pytest，属性测试另需 Hypothesis。导入现有 JUnit XML 或离线复核只需包内 CLI。
 ---
 
 # Qualityprobe CLI
@@ -35,10 +46,10 @@ description: 在消费项目中定位功能设计、从需求表生成功能清�
 
 ## 在消费项目中验收
 
-从待测项目的根目录开始，将 `design` 设为该项目已确认的 Markdown 文件或设计目录。以下命令使用安装包内的 CLI。Linux 与 WSL 可用启动器自动选择 `assets/linux-x86_64/` 或 `assets/linux-aarch64/` 下的二进制。
+从待测项目的根目录开始，将 `design` 设为该项目已确认的 Markdown 文件或设计目录。以下命令使用安装包内的 CLI。Linux 与 WSL 可用 `uname -m` 确认架构。下面的命令适用于返回 `x86_64` 或 `aarch64` 的主机，返回 `arm64` 时使用 `linux-aarch64` 目录。
 
 ```sh
-probe="$HOME/.codex/skills/qualityprobe-cli/bin/qualityprobe-cli"
+probe="$HOME/.codex/skills/qualityprobe-cli/assets/linux-$(uname -m)/qualityprobe-cli"
 ```
 
 Windows PowerShell 按操作系统架构选择包内的 `.exe`。后续命令用 `& $probe` 调用，例如 `& $probe verify --design $design`。
