@@ -30,9 +30,9 @@ description: 在消费项目中只读查找主 agent 指定功能的设计 spec�
    cdo design view <FE> --json=编号,标题,段落数.documentName
    ```
 
-   `段落数` 不是数字，而是段落列表，`documentName` 是章节名。按功能指引在对应章节核对。FE 未关联设计时返回的是关联信息而不是 Wiki 内容，此时说明「该 FE 没有设计文档」，不要继续猜。
+   `段落数` 不是数字，而是段落列表，`documentName` 是章节名。按功能指引在对应章节核对。FE 未关联设计时返回的是一组全为 `null` 的关联字段（用 `--json` 过滤后是 `{}`）：`Wiki编号` 为空就说明没有设计文档，此时不要继续猜。
 
-3. 准备可直接打开的副本并核对正文。用上一步的 Wiki 编号导出 Markdown 到 `.ai/tmp/`：
+3. 准备可直接打开的副本并核对正文。在消费项目根目录执行，用上一步的 Wiki 编号把 Markdown 导出到该项目的 `.ai/tmp/`：
 
    ```sh
    cdo wiki save <wikiSn> --output .ai/tmp/<FE>.md
@@ -44,7 +44,7 @@ description: 在消费项目中只读查找主 agent 指定功能的设计 spec�
 
 设计桌面用固定章节：需求分析、方案设计、可靠/可用性设计、安全/隐私设计、性能成本设计、可服务性设计、资料设计、Story/Task 任务列表、测试建议。按指引在对应章节核对；其他章节是模板占位，不代表整份文档没有内容。
 
-云捷侧只读：不执行 `design create`、`design edit`、`design sync`、`design update-section`、`design add-tag`，不新建或修改 Wiki。导出的副本只写到 `.ai/tmp/`，不回写项目仓库。
+云捷侧只读：不执行 `design create`、`design edit`、`design sync`、`design update-section`、`design add-tag`，不新建或修改 Wiki。导出的副本只写到消费项目的 `.ai/tmp/`，不回写项目仓库。
 
 ## 输出
 
