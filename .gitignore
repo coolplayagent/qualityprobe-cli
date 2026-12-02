@@ -2,4 +2,5 @@
 /target/
 /.bazelrc.local
 /.ai/
+/.relay/
 /release-inputs/
