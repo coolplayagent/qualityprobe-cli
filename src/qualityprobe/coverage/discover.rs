@@ -55,22 +55,24 @@ pub fn label_for(path: &Path, override_label: Option<&str>) -> Result<String, St
         return TestCase::new(label, "x").map(|_| label.to_owned());
     }
     // Drop the leading `.` that a scan rooted at `.` leaves on every path.
-    let parts: Vec<_> = path
+    let mut parts: Vec<String> = path
         .components()
-        .filter(|c| matches!(c, std::path::Component::Normal(_)))
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .filter_map(|c| match c {
+            std::path::Component::Normal(p) => Some(p.to_string_lossy().into_owned()),
+            _ => None,
+        })
         .collect();
-    let (dir, name) = parts.split_last().ok_or_else(|| {
-        format!("{}: cannot determine a Bazel label", path.display())
-    })?;
-    if dir.is_empty() || dir.iter().any(|p| p.contains(':') || p.contains("..")) {
+    // The last component is the file name; what precedes it is the package.
+    parts.pop().ok_or_else(|| format!("{}: cannot determine a Bazel label", path.display()))?;
+    if parts.is_empty() || parts.iter().any(|p| p.contains(':') || p.contains("..")) {
         return Err(format!(
             "{}: tests at the workspace root need target = \"//pkg:target\" or --target",
             path.display()
         ));
     }
-    let last = dir.last().expect("dir is non-empty");
-    Ok(format!("//{}:{last}", dir.join("/")))
+    let package = parts.join("/");
+    let name = parts[parts.len() - 1].clone();
+    Ok(format!("//{package}:{name}"))
 }
 
 /// Scan `root` recursively for `.rs` files outside excluded directories.
