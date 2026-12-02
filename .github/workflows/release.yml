@@ -69,13 +69,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $probe specs check $fixture "$fixture/specs.tsv"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $report = & $probe coverage .ai/specs.tsv "$fixture/evidence.tsv" --design $fixture --plan "$fixture/plan.tsv"
+          # Review the archived evidence offline; the consumer fixture has no
+          # #[qualityprobe::spec] sources, so verify itself runs only in publish.
+          $report = & $probe coverage .ai/specs.tsv "$fixture/evidence.tsv" --design $fixture
           if ($LASTEXITCODE -ne 1 -or $report[0] -ne "Coverage: 1/2") { throw "Unexpected fixture coverage: $report" }
-          Get-Content "$fixture/plan.tsv" -TotalCount 2 | Set-Content -Encoding utf8NoBOM .ai/plan.tsv
-          $live = & $probe verify --design $fixture
-          if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2") { throw "Native test execution failed: $live" }
-          $replay = & $probe coverage --design $fixture
-          if ($LASTEXITCODE -ne 1 -or (Compare-Object $live $replay -SyncWindow 0)) { throw "Native evidence replay differs" }
           exit 0
       - uses: actions/upload-artifact@v7
         with:
@@ -127,7 +124,7 @@ jobs:
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
           probe="$skill/bin/qualityprobe-cli"
           "$probe" specs export docs/specs --output .ai/specs.tsv
-          cp tests/acceptance/plan.tsv .ai/plan.tsv
+          # Bindings come from #[qualityprobe::spec] in this repository's own tests.
           "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
           "$probe" coverage --design docs/specs > .ai/report.txt
           cmp "$RUNNER_TEMP/live-report" .ai/report.txt

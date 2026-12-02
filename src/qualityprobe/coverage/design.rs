@@ -285,7 +285,7 @@ mod tests {
     use super::*;
     const TABLE: &str = "<!-- qualityprobe:requirements -->\n\n| ID | Module | Description |\n|---|---|---|\n| R1 | ledger | Retain a \\| character |\n";
 
-    #[test]
+    #[qualityprobe::spec("SPEC-01", example)]
     fn extract_only_declared_tables_with_their_own_heading_path() {
         let text =
             format!("# Product\n## First\n{TABLE}\n~~~markdown\n{TABLE}\n~~~\n## Second\n{TABLE}");
@@ -311,7 +311,7 @@ mod tests {
         assert!(check(&specs, &specs).unwrap_err().contains("duplicate"));
     }
 
-    #[test]
+    #[qualityprobe::spec("SPEC-03", example)]
     fn reject_malformed_or_undeclared_requirements() {
         for text in [
             TABLE.to_owned(),

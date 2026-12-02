@@ -125,7 +125,7 @@ pub(super) fn classify(
 mod tests {
     use super::*;
 
-    #[test]
+    #[qualityprobe::spec("RUN-01", example)]
     fn require_matching_harness_counts_name_and_exit_status() {
         let case = TestCase::new("//:suite", "a::case").unwrap();
         let log = |count: &str, result: &str, summary: &str| {

@@ -1,8 +1,8 @@
-//! Record one test run and review its evidence against the approved plan.
+//! Record one test run and review its evidence against the design.
 use crate::application::assess_bindings;
 use crate::design;
 use crate::domain::{Outcome, Report, Specification};
-use crate::infrastructure::{bazel, contents, rows, write_atomic, PLAN_HEADER};
+use crate::infrastructure::{bazel, contents, rows, write_atomic};
 use crate::plan::{Binding, Method, TestCase};
 use std::collections::HashMap;
 use std::fs;
@@ -28,7 +28,7 @@ struct Recording {
 }
 
 impl Recording {
-    fn new(destination: Destination<'_>, bindings: &[Binding]) -> Result<Self, String> {
+    fn new(destination: Destination<'_>) -> Result<Self, String> {
         let (dir, project_index, log_prefix) = match destination {
             Destination::NewRun(path) => {
                 fs::create_dir(path).map_err(|e| {
@@ -53,14 +53,6 @@ impl Recording {
             }
         };
         fs::create_dir(dir.join("logs")).map_err(|e| e.to_string())?;
-        let mut plan = format!("{PLAN_HEADER}\n");
-        for b in bindings {
-            plan.push_str(
-                &[&b.spec_id, b.method.name(), b.case.target(), b.case.name()].join("\t"),
-            );
-            plan.push('\n');
-        }
-        write(&dir.join("plan.tsv"), &plan)?;
         Ok(Self {
             dir,
             project_index,
@@ -118,7 +110,7 @@ pub fn verify(
         return Err("recording an auditable run requires source-bound specifications".into());
     }
     let mut recording = destination
-        .map(|p| Recording::new(p, &bindings))
+        .map(Recording::new)
         .transpose()?;
     let mut results = HashMap::<TestCase, (Outcome, Option<String>)>::new();
     let report = assess_bindings(specs, bindings, |spec, binding| {
@@ -149,11 +141,10 @@ pub fn verify(
     Ok(report)
 }
 
-pub fn review(
-    specs: Vec<Specification>,
-    bindings: Vec<Binding>,
-    path: &Path,
-) -> Result<Report, String> {
+/// Re-derive the bindings from `evidence.tsv` and re-check each declared result
+/// against its saved log. The evidence file is the only record of which tests
+/// were planned, so no separate plan is needed.
+pub fn review(specs: Vec<Specification>, path: &Path) -> Result<Report, String> {
     let base = path.parent().unwrap_or(Path::new("."));
     let by_id: HashMap<_, _> = specs.iter().map(|s| (s.id.as_str(), s)).collect();
     let evidence = rows(
@@ -190,11 +181,14 @@ pub fn review(
         },
     )?;
     let mut records = HashMap::new();
+    let mut bindings = Vec::with_capacity(evidence.len());
     for (binding, record) in evidence {
-        if let Some(previous) = records.insert(binding, record.clone()) {
+        if let Some(previous) = records.insert(binding.clone(), record.clone()) {
             if previous != record {
-                return Err("conflicting evidence for one planned binding".into());
+                return Err("conflicting evidence for one binding".into());
             }
+        } else {
+            bindings.push(binding);
         }
     }
     let report = assess_bindings(specs, bindings, |_, b| {
@@ -203,13 +197,6 @@ pub fn review(
             .map(|(result, log)| (result, Some(log)))
             .unwrap_or((Outcome::Unrecorded, None)))
     })?;
-    if let Some(extra) = records.keys().next() {
-        return Err(format!(
-            "{}: unplanned evidence for {} {}",
-            extra.spec_id,
-            extra.case.target(),
-            extra.case.name()
-        ));
-    }
+    debug_assert!(records.is_empty());
     Ok(report)
 }

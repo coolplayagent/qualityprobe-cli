@@ -1,4 +1,4 @@
-module(name = "qualityprobe_cli", version = "0.4.0")
+module(name = "qualityprobe_cli", version = "0.5.0")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "rules_rust", version = "0.74.0")
@@ -13,7 +13,7 @@ crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
 crate.from_cargo(
     name = "crates",
     cargo_lockfile = "//:Cargo.lock",
-    manifests = ["//:Cargo.toml"],
+    manifests = ["//:Cargo.toml", "//crates/qualityprobe:Cargo.toml"],
     isolated = False,
     supported_platform_triples = [
         "aarch64-apple-darwin",

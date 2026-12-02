@@ -1,0 +1,16 @@
+[package]
+name = "qualityprobe"
+version = "0.5.0"
+edition = "2021"
+publish = false
+description = "Attribute macro that binds a Rust test to a qualityprobe specification."
+
+[lib]
+name = "qualityprobe"
+path = "src/lib.rs"
+proc-macro = true
+
+[dependencies]
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "parsing", "proc-macro", "printing"] }

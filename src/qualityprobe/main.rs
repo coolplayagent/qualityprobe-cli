@@ -1,6 +1,7 @@
 use coverage::application::assess;
+use coverage::discover;
 use coverage::domain::{Report, Status};
-use coverage::infrastructure::{bazel, read_evidence, read_plan, read_specs, write_atomic};
+use coverage::infrastructure::{bazel, read_evidence, read_specs, write_atomic};
 use coverage::{audit, design};
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -9,11 +10,10 @@ use std::process::ExitCode;
 
 const USAGE: &str = "\
 qualityprobe-cli specs export DESIGN [--output FILE]
-qualityprobe-cli verify --design DESIGN     (project .ai/ workspace)
-qualityprobe-cli coverage --design DESIGN   (project .ai/ workspace)
+qualityprobe-cli verify --design DESIGN [--sources DIR] [--target LABEL]
+qualityprobe-cli coverage --design DESIGN     (project .ai/ workspace)
 qualityprobe-cli specs check DESIGN SPECS.tsv
-qualityprobe-cli verify SPECS.tsv PLAN.tsv [--design DESIGN] [--run-dir NEW_DIR]
-qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN] [--plan PLAN.tsv]
+qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN]
 Exit 0: complete, 1: missing or failing tests, 2: invalid input or command error.";
 
 fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) -> io::Result<()> {
@@ -55,22 +55,35 @@ fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) ->
 #[derive(Default)]
 struct Options<'a> {
     design: Option<&'a Path>,
-    plan: Option<&'a Path>,
-    run_dir: Option<&'a Path>,
+    sources: Option<&'a Path>,
+    target: Option<&'a str>,
 }
 
 fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
     let mut opts = Options::default();
     let mut pairs = args.chunks_exact(2);
     for pair in &mut pairs {
-        let slot = match pair[0].to_str() {
-            Some("--design") => &mut opts.design,
-            Some("--run-dir") if verify => &mut opts.run_dir,
-            Some("--plan") if !verify => &mut opts.plan,
+        let invalid = || format!("invalid or repeated option {:?}", pair[0]);
+        match pair[0].to_str() {
+            Some("--design") => {
+                if pair[1].is_empty() || opts.design.replace(Path::new(&pair[1])).is_some() {
+                    return Err(invalid());
+                }
+            }
+            Some("--sources") if verify => {
+                if pair[1].is_empty() || opts.sources.replace(Path::new(&pair[1])).is_some() {
+                    return Err(invalid());
+                }
+            }
+            Some("--target") if verify => {
+                let Some(value) = pair[1].to_str().filter(|v| !v.is_empty()) else {
+                    return Err(invalid());
+                };
+                if opts.target.replace(value).is_some() {
+                    return Err(invalid());
+                }
+            }
             _ => return Err(format!("unknown option {:?}\n{USAGE}", pair[0])),
-        };
-        if pair[1].is_empty() || slot.replace(Path::new(&pair[1])).is_some() {
-            return Err(format!("invalid or repeated option {:?}", pair[0]));
         }
     }
     if !pairs.remainder().is_empty() {
@@ -104,12 +117,12 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             let verify = cmd == "verify";
             let project = Path::new(".ai");
             let (spec_path, input, opts, project_mode) = match args {
-                [flag, design] if flag == "--design" => (
+                [flag @ "--design", design, rest @ ..] if rest.len() % 2 == 0 => (
                     project.join("specs.tsv"),
-                    project.join(if verify { "plan.tsv" } else { "evidence.tsv" }),
+                    project.join("evidence.tsv"),
                     Options {
                         design: Some(Path::new(design)),
-                        ..Options::default()
+                        ..options(rest, verify)?
                     },
                     true,
                 ),
@@ -128,26 +141,35 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             let design_root = traced.then_some(opts.design.unwrap_or(parent));
-            let input = input.as_path();
             let report = if verify {
+                if !project_mode {
+                    return Err(
+                        "verify discovers bindings from source; run it with --design in the project root"
+                            .into(),
+                    );
+                }
+                let root = opts.sources.unwrap_or(Path::new("."));
+                let found = discover::scan(root, opts.target)?;
+                let bindings = discover::bindings(&found, opts.target)?;
+                if bindings.is_empty() {
+                    return Err(format!(
+                        "{}: no #[qualityprobe::spec(\"ID\", method)] bindings found; \
+                         pass --sources DIR or --target LABEL",
+                        root.display()
+                    ));
+                }
                 let executable =
                     std::env::var_os("QUALITYPROBE_BAZEL").unwrap_or_else(|| "bazel".into());
-                let destination = if project_mode {
-                    Some(audit::Destination::Project(project))
-                } else {
-                    opts.run_dir.map(audit::Destination::NewRun)
-                };
-                audit::verify(specs, read_plan(input)?, destination, |case| {
-                    bazel::run(&executable, case)
-                })?
+                audit::verify(
+                    specs,
+                    bindings,
+                    Some(audit::Destination::Project(project)),
+                    |case| bazel::run(&executable, case),
+                )?
             } else if traced {
-                let default = input.with_file_name("plan.tsv");
-                audit::review(specs, read_plan(opts.plan.unwrap_or(&default))?, input)?
+                audit::review(specs, &input)?
             } else {
-                if opts.plan.is_some() {
-                    return Err("--plan requires source-bound specifications".into());
-                }
-                assess(specs, read_evidence(input)?)?
+                assess(specs, read_evidence(&input)?)?
             };
             print_report(&report, design_root, out).map_err(|e| e.to_string())?;
             Ok(u8::from(report.covered() < report.entries.len()))

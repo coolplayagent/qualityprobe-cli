@@ -69,7 +69,7 @@ proptest! {
     }
 }
 
-#[test]
+#[qualityprobe::spec("RUN-02", example)]
 fn verification_checks_all_bindings_and_runs_a_shared_test_once() {
     use super::audit::verify;
     use super::infrastructure::bazel::Execution;

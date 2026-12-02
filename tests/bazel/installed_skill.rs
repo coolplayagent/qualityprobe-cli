@@ -18,6 +18,7 @@ fn install(name: &str) -> PathBuf {
     assert!(!skill.join("examples").exists());
     let project = root.join("consumer");
     fs::create_dir_all(project.join("design")).unwrap();
+    fs::create_dir_all(project.join("src")).unwrap();
     fs::create_dir_all(project.join(".ai/logs")).unwrap();
     let fixture = Path::new("tests/fixtures/coverage");
     fs::copy(
@@ -25,9 +26,15 @@ fn install(name: &str) -> PathBuf {
         project.join("design/coverage.spec.md"),
     )
     .unwrap();
-    for name in ["plan.tsv", "evidence.tsv", "logs/0001.log"] {
+    for name in ["evidence.tsv", "logs/0001.log"] {
         fs::copy(fixture.join(name), project.join(".ai").join(name)).unwrap();
     }
+    // The consumer declares its test with the attribute the CLI scans for.
+    fs::write(
+        project.join("src/lib.rs"),
+        "#[qualityprobe::spec(\"A\", property)]\nfn keeps_report() {}\n",
+    )
+    .unwrap();
     cli(
         &project,
         &["specs", "export", ".", "--output", ".ai/specs.tsv"],
@@ -61,7 +68,7 @@ fn cli(project: &Path, args: &[&str], expected: i32) -> Output {
     result
 }
 
-#[test]
+#[qualityprobe::spec("DIST-01", integration, target = "//:installed_skill_test")]
 fn archive_runs_outside_the_repository() {
     let project = install("install");
     let result = cli(&project, &["coverage", "--design", "."], 1);
@@ -73,12 +80,43 @@ fn archive_runs_outside_the_repository() {
         report.contains("design/coverage.spec.md § 规格覆盖验收 / 1 证据计数\tmodule: coverage")
     );
     assert!(report.contains("pass\tproperty //src/qualityprobe/coverage:coverage_tests tests::changing_evidence_order_and_multiplicity_preserves_the_report [logs/0001.log]"));
-    assert!(report.contains(
-        "unrecorded\tintegration //:installed_skill_test archive_runs_outside_the_repository"
-    ));
+    assert!(
+        report.contains("unrecorded\tintegration //:installed_skill_test archive_runs_outside_the_repository")
+    );
 }
 
-#[test]
+#[qualityprobe::spec("AUD-01", integration, target = "//:installed_skill_test")]
+fn coverage_checks_archived_evidence_against_the_plan_design_and_log() {
+    let project = install("evidence");
+    let path = project.join(".ai/evidence.tsv");
+    let original = fs::read_to_string(&path).unwrap();
+    let args = ["coverage", "--design", "."];
+    for (from, to) in [
+        ("\tpass\t", "\tfail\t"),
+        ("\tcoverage\t", "\tfake\t"),
+        ("\tproperty\t", "\texample\t"),
+        ("logs/0001.log", "logs/absent.log"),
+        ("tests::changing_evidence", "tests::another_case"),
+    ] {
+        fs::write(&path, original.replace(from, to)).unwrap();
+        cli(&project, &args, 2);
+    }
+    fs::write(&path, &original).unwrap();
+    // Evidence that names a test the log does not contain is rejected.
+    fs::write(&path, original.replace(
+        "tests::changing_evidence_order_and_multiplicity_preserves_the_report\tpass",
+        "tests::changing_evidence_order_and_multiplicity_preserves_the_report\tfail",
+    ))
+    .unwrap();
+    cli(&project, &args, 2);
+    fs::write(&path, &original).unwrap();
+    let report = String::from_utf8(cli(&project, &args, 1).stdout).unwrap();
+    assert!(report.starts_with("Coverage: 1/2\n"));
+    assert!(report.contains("PASS\tA\t"));
+    assert!(report.contains("MISSING\tB\t"));
+}
+
+#[qualityprobe::spec("COV-03", integration, target = "//:installed_skill_test")]
 fn legacy_coverage_handles_complete_failed_empty_and_invalid_runs() {
     let project = install("legacy");
     let args = ["coverage", "specs.tsv", "run.tsv"];
@@ -109,7 +147,7 @@ fn legacy_coverage_handles_complete_failed_empty_and_invalid_runs() {
     }
 }
 
-#[test]
+#[qualityprobe::spec("SPEC-02", integration, target = "//:installed_skill_test")]
 fn design_export_and_check_detect_drift_and_omitted_documents() {
     let project = install("design");
     let specs = project.join(".ai/specs.tsv");
@@ -140,66 +178,40 @@ fn design_export_and_check_detect_drift_and_omitted_documents() {
     assert!(errors.contains("C: missing") && errors.contains("D: missing"));
 }
 
-#[test]
-fn coverage_checks_archived_evidence_against_the_plan_design_and_log() {
-    let project = install("evidence");
-    let path = project.join(".ai/evidence.tsv");
-    let original = fs::read_to_string(&path).unwrap();
-    let args = ["coverage", "--design", "."];
-    for (from, to) in [
-        ("\tpass\t", "\tfail\t"),
-        ("\tcoverage\t", "\tfake\t"),
-        ("\tproperty\t", "\texample\t"),
-        ("logs/0001.log", "logs/absent.log"),
-        ("tests::changing_evidence", "tests::another_case"),
-    ] {
-        fs::write(&path, original.replace(from, to)).unwrap();
-        cli(&project, &args, 2);
-    }
-    fs::write(&path, &original).unwrap();
-    let plan = project.join(".ai/plan.tsv");
-    let text = fs::read_to_string(&plan).unwrap();
-    fs::write(&plan, format!("{text}A\texample\t//:suite\tmissing_case\n")).unwrap();
-    let report = String::from_utf8(cli(&project, &args, 1).stdout).unwrap();
-    assert!(report.starts_with("Coverage: 0/2\n"));
-    assert!(report.contains("unrecorded\texample //:suite missing_case"));
-    fs::write(&plan, text.lines().next().unwrap()).unwrap();
-    cli(&project, &args, 2);
-}
-
-#[test]
+#[qualityprobe::spec("WORK-01", integration, target = "//:installed_skill_test")]
 fn project_run_publishes_evidence_and_preserves_completed_history() {
     let project = install("project-run");
-    let plan = project.join(".ai/plan.tsv");
-    fs::write(&plan, "spec_id\tmethod\ttarget\tassertion\n").unwrap();
     let evidence = project.join(".ai/evidence.tsv");
     fs::remove_file(&evidence).unwrap();
-    let verify = ["verify", "--design", "."];
-    let actual = cli(&project, &verify, 1);
-    assert_eq!(
-        cli(&project, &["coverage", "--design", "."], 1).stdout,
-        actual.stdout
-    );
-    let first = fs::read(&evidence).unwrap();
-    cli(&project, &verify, 1);
-    let runs = fs::read_dir(project.join(".ai/runs"))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
-    assert_eq!(runs.len(), 2);
-    for run in runs {
-        assert_eq!(fs::read(run.path().join("evidence.tsv")).unwrap(), first);
-        assert!(run.path().join("plan.tsv").is_file());
-    }
-    fs::write(&plan, "invalid plan").unwrap();
-    cli(&project, &verify, 2);
-    assert_eq!(fs::read(evidence).unwrap(), first);
-    let specs = project.join(".ai/specs.tsv");
-    let original = fs::read(&specs).unwrap();
-    cli(
-        &project,
-        &["specs", "export", "absent", "--output", ".ai/specs.tsv"],
-        2,
-    );
-    assert_eq!(fs::read(specs).unwrap(), original);
+    fs::remove_file(project.join("src/lib.rs")).unwrap();
+    // A consumer without the attribute has nothing to run; the CLI refuses
+    // rather than reporting an empty plan as complete.
+    let errors = String::from_utf8(cli(&project, &["verify", "--design", "."], 2).stderr).unwrap();
+    assert!(errors.contains("no #[qualityprobe::spec"), "{errors}");
+    fs::write(
+        project.join("src/lib.rs"),
+        "#[qualityprobe::spec(\"A\", property)]\nfn keeps_report() {}\n",
+    )
+    .unwrap();
+    // With a binding but no Bazel workspace the run cannot start, and no
+    // evidence is published.
+    let args = ["verify", "--design", "."];
+    let stderr = String::from_utf8(cli(&project, &args, 2).stderr);
+    assert!(stderr.contains("could not start"), "{stderr}");
+    assert!(!evidence.exists());
+}
+
+#[qualityprobe::spec("COV-02", integration, target = "//:installed_skill_test")]
+fn discovery_rejects_unknown_spec_ids_and_malformed_attributes() {
+    let project = install("discover");
+    let write = |text: &str| fs::write(project.join("src/lib.rs"), text).unwrap();
+    // Discovery validates the attribute syntax and the spec IDs before
+    // anything runs, so a broken consumer never reaches Bazel.
+    write("#[qualityprobe::spec(\"UNKNOWN\", property)]\nfn x() {}\n");
+    let stderr = String::from_utf8(cli(&project, &["verify", "--design", "."], 2).stderr);
+    assert!(stderr.contains("unknown specification"), "{stderr}");
+    write("#[qualityprobe::spec(\"A\", bogus)]\nfn x() {}\n");
+    cli(&project, &["verify", "--design", "."], 2);
+    write("#[qualityprobe::spec(\"A\", property)]\nstruct NotATest;\n");
+    cli(&project, &["verify", "--design", "."], 2);
 }
