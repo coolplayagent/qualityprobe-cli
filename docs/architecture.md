@@ -1,11 +1,39 @@
-# 工程与交付
+# 架构与职责
 
-Rust 入口位于 `src/qualityprobe/main.rs`，Bazel 目标为 `//src/qualityprobe:qualityprobe-cli`。`//src/qualityprobe/coverage` 负责设计解析、通过和触达判定、执行记录与离线复核。预编译 CLI 内置 pytest 采集器，可调用消费项目的 Python 环境，也可直接导入原生测试的 JUnit XML。
+qualityprobe-cli 有两个入口。开发者可以直接运行预编译 CLI，也可以让 coding agent 从一个功能名开始，定位设计、整理清单并编写验收测试。两条路径共用同一份规格清单和同一套判定规则。[skill 入口](../skills/qualityprobe-cli/SKILL.md) · [CLI 入口](../src/qualityprobe/main.rs)
 
-skill 的 `agents/` 目录保存各项任务的 Markdown 指引。设计 spec 定位指引可由独立会话中的 agent 或当前 agent 执行。它以项目根目录和目标功能为输入，向后续分析提供设计原文的路径、章节和匹配依据。设计约束审查 agent 据此梳理带标记的需求表，调用 CLI 的 `specs export` 生成 `specs.tsv`，再复核四类设计缺口。功能验收 agent 从已确认规格推导断言，调用真实入口并报告运行结果。
+## 从功能指引到断言
 
-根目录的 Bazel 规则组装 skill 内容、许可证和运行时。组包时将 `packaging/linux-launcher.sh` 安装为归档内可执行的 `qualityprobe-cli/bin/qualityprobe-cli`。Linux x86_64 开发机可运行 `bazel test //...` 和 `bazel build -c opt //:host_skill_archive`，取得供本机验收的归档。完整发布使用 `//:skill_archive`，从 `release-inputs/<平台>/` 读取四个原生构建产物，组装到归档的 `qualityprobe-cli/assets/<平台>/`。
+| 任务 | 输入 | 交给下一步的结果 |
+|---|---|---|
+| [设计定位](../skills/qualityprobe-cli/agents/design-spec-locator.md) | 消费项目根目录、功能名、需求编号或行为描述 | 设计文档的项目相对路径、章节和匹配依据。有多个同名候选时交由主 agent 澄清。 |
+| [设计约束审查](../skills/qualityprobe-cli/agents/design-constraint-reviewer.md) | 对应章节的正文、流程、字段和边界条件 | 按行为编号的需求表，由 CLI 导出 `specs.tsv`。原文未决定的值留待需求方确认。 |
+| [功能验收](../skills/qualityprobe-cli/agents/functional-acceptance.md) | 已确认的规格、设计章节、可调用的真实接口 | 带规格编号的 pytest 用例，或可复核的原生测试证据。失败时交回用例和可重放的输入。 |
 
-## 发布
+定位时优先搜索项目和子模块中的 `codespec/`、`openspec/`、`specs/`。若给出了云捷 FE 编号，或云捷项目的设计只在设计桌面，可以通过已配置的 `cdo` 读取并核对原文。支持独立会话的宿主只向定位 agent 传必要输入，其余宿主由当前 agent 执行同一份指引。
 
-将 Cargo、Bazel 模块与归档名更新到同一版本后，可在 main 上通过 `gh workflow run release.yml --ref main` 预演构建和验收。发布时推送对应的 `vX.Y.Z` 标签。[发布工作流](../.github/workflows/release.yml) 验收后上传 skill 包、证据包和校验和到 GitHub Release，并将该版本的下载页与报告部署到 GitHub Pages。消费项目按需准备 Python 测试环境。离线复核只需已安装的 CLI、设计、规格清单和运行归档。
+## CLI 怎样得到结论
+
+```mermaid
+flowchart LR
+    D["设计 Markdown"] --> E["specs export"]
+    E --> S[".ai/specs.tsv"]
+    S --> V["verify"]
+    P["带编号的 pytest 用例"] --> V
+    J["原生 JUnit XML"] --> V
+    V --> A["本次运行归档"]
+    A --> C["coverage"]
+    S --> C
+    D --> C
+    C --> R["通过率、触达率、逐项证据"]
+```
+
+1. **读设计。** 解析器从带标记的表格提取条目，保留来源和完整标题路径。`verify` 和 `coverage` 在读取清单时都会按设计核对字段。这一步能发现条目遗漏或漂移，正文里的业务规则是否已经整理充分则由设计评审判断。[设计解析](../src/qualityprobe/coverage/design.rs)
+2. **收集证据。** 预编译 CLI 内嵌 pytest 采集器，调用消费项目选定的解释器。原生报告也可以单独导入。两种来源最终都关联到「规格编号、具名用例、实际结果」。Rust 和 Bazel 用于开发及打包 qualityprobe-cli，消费项目可沿用自己的技术栈。[pytest 采集器](../src/qualityprobe/coverage/pytest_runner.py) · [JUnit 导入](../src/qualityprobe/coverage/junit.rs)
+3. **归档与判定。** CLI 在新批次目录中保存规格快照与来源文件，复核成功后原子替换顶层证据索引。历史批次各自保留。`coverage` 重新校验归档并按同一规则生成报告，离线复核时无需执行被测代码。[运行归档](../src/qualityprobe/coverage/audit.rs) · [逐项状态](../src/qualityprobe/coverage/domain.rs)
+
+测试与规格在用例上直接关联。一个属性测试即使生成数百个样本，也只影响其绑定的规格。计数、状态和退出码的完整定义见[报告口径](coverage.md)。
+
+## 源码与发布包
+
+仓库的 `skills/qualityprobe-cli/` 保存 skill 入口、agent 指引和测试设计参考。组包时，Bazel 把 `packaging/linux-launcher.sh` 安装为可执行的 `qualityprobe-cli/bin/qualityprobe-cli`，用它选择本机 Linux 架构。目标 `//:host_skill_archive` 用于 Linux x86_64 开发机验收。发布目标 `//:skill_archive` 从 `release-inputs/<平台>/` 接收四个原生 runner 的二进制，装入同一个归档的 `qualityprobe-cli/assets/<平台>/`。[打包规则](../BUILD.bazel) · [构建和发布验收](acceptance.md)

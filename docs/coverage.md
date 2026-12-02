@@ -1,33 +1,65 @@
-# 功能规格验收与证据复核
+# 规格、覆盖率与证据
 
-## 从设计到验收
+一条规格可以绑定多个用例，一个用例也可以验证多个编号。报告回答的是「设计里的哪些行为在这次验收中得到验证」。先确定设计基线，再查看实际执行了哪些断言。[完整示例](quickstart.md)
 
-在设计章节的三列需求表前单独放置 `<!-- qualityprobe:requirements -->`。表头为「编号、模块、功能描述」或「ID、Module、Description」。每条行为可独立判定，编号在设计基线内唯一。目录输入读取所有 `*.spec.md`，也可传入一个 Markdown 文件。CLI 从表格导出编号、相对路径、完整章节、模块和行为，逐字段校对。需求评审负责确认正文中承诺的行为已经列入清单。
+## 1. 确定分母
+
+在设计原文的相关标题下放置三列需求表。标记 `<!-- qualityprobe:requirements -->` 单独成段，下一段紧跟表格。表头为「编号、模块、功能描述」或「ID、Module、Description」。编号在整个基线内唯一。把可以分别失败的行为拆开，例如「允许分批退款」和「累计金额有上限」各占一行。[项目自己的需求表](specs/qualityprobe.spec.md)
+
+从消费项目根目录执行。这里及下文的 `$probe` 是本机 CLI 的绝对路径。
 
 ```sh
-qualityprobe-cli specs export docs/specs --output .ai/specs.tsv
-qualityprobe-cli specs check docs/specs .ai/specs.tsv
-qualityprobe-cli verify --design docs/specs
-qualityprobe-cli coverage --design docs/specs
+"$probe" specs export docs/specs --output .ai/specs.tsv
+"$probe" specs check docs/specs .ai/specs.tsv
 ```
 
-把 pytest 用例放在消费项目的 `tests/qualityprobe/`，用 `@pytest.mark.spec("编号")` 绑定真实断言。用 `--tests` 可指定其他目录或文件，`QUALITYPROBE_PYTHON` 可指定包含 pytest 和 Hypothesis 的解释器。默认目录不存在时仅审核所提供的原生证据。无测试的规格仍会列出。项目也可导入当前构建的具名 JUnit 结果，见[原生报告约定](../skills/qualityprobe-cli/references/native-junit.md)。
+传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
 
-## 规格通过率与触达率
+编号以 `-Q` 结尾或描述含 `【待定` 的条目在报告中显示为 `PENDING`，单列在分母之外。已确认却没有可调用入口的规格仍在分母里。
 
-分母始终为基线中的全部已确认规格。`-Q` 后缀或描述含 `【待定` 的条目显示为 PENDING，确认后重新导出清单。若没有已确认项，两个计数都为 0/0，结束状态为未完成。
+## 2. 提供执行证据
 
-| 指标 | 分子 |
-|---|---|
-| Coverage | 至少有一个关联断言且所有关联断言通过的规格数 |
-| Reach | 有一个或多个业务断言实际通过或失败的规格数 |
+| 证据来源 | 如何关联规格 | CLI 核对什么 |
+|---|---|---|
+| Python 固定示例或 Hypothesis 属性测试 | 在 pytest 测试上写 `@pytest.mark.spec("编号")`，在用例中对真实产品结果写显式 `assert` | 收集具名用例，记录业务断言、跳过及执行异常。只有准备动作的空用例会留下缺失项。 |
+| 原生测试报告 | 在具名 JUnit testcase 的属性中提供 `spec_id`，在 suite 提供被测版本和执行前收集的用例数 | 逐条读结果，核对版本和收集数量。原生框架及 CI 负责保证实际执行的版本、范围和断言有效。[原生报告示例](../skills/qualityprobe-cli/references/native-junit.md) |
 
-Python 验收在测试主体中观察 pytest 重写的显式 `assert`。空用例或只有准备动作会列为缺失。若使用辅助库验证结果，请在测试主体断言其可观察输出；原生报告的断言有效性由产出测试的项目核实。业务断言失败显示 FAIL，优先于缺失。无用例、跳过或执行异常显示 MISSING。通过和跳过并存时，规格已经触达，仍缺完整通过证据。共享用例以及属性测试生成的多个样本均按规格去重。报告逐条列出章节、具名用例及证据来源。全部通过返回 0，失败、缺失或尚无已确认项返回 1，输入错误、采集失败或证据不一致返回 2。
+`verify --design docs/specs` 默认发现 `tests/qualityprobe/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。
 
-## 运行归档与复核
+## 3. 解读报告
 
-`.ai/evidence.tsv` 原子指向一次完整验收的目录及其来源清单的 SHA-256。每批在 `.ai/runs/` 中保存规格快照、版本、实际收集的具名用例结果、原生 XML、pytest 控制台输出及文件摘要。没有显式指定版本时，Python 现场验收以独立运行批次标识。打开批次中的 `pytest.log` 查看 Hypothesis 的缩减反例。失败或缺失是可报告的结果。采集过程出错保留上一批可复核证据。
+两个指标的分母都是已确认规格总数。**Coverage** 的分子是至少有一个关联断言且所有关联断言通过的规格数。**Reach** 的分子是至少有一个业务断言得到通过或失败结论的规格数。共享用例、重复记录和属性测试生成的样本都按规格编号计数。
 
-离线复核从同一归档重新读原始结果，校验文件摘要及规格快照。复核单个历史批次可使用 `coverage SPECS.tsv RUN/evidence.tsv --design DESIGN` 并提供对应版本设计。摘要用于发现归档漂移。发布时用版本化证据包及其校验和标识来源。
+| 一条规格的执行结果 | 状态 | 计入 Coverage | 计入 Reach |
+|---|---|---|---|
+| 所有关联断言均通过 | PASS | 是 | 是 |
+| 至少一个业务断言失败 | FAIL | 否 | 是 |
+| 一个断言通过，另一个被跳过 | MISSING | 否 | 是 |
+| 未绑定用例、全部跳过，或仅有执行异常 | MISSING | 否 | 否 |
+| 候选或描述含待定值 | PENDING | 分母外 | 分母外 |
 
-旧版无表头的两列规格和三列证据仍可用 `coverage SPECS.tsv EVIDENCE.tsv` 汇总，报告明确注明自报证据。旧版本的 Bazel 运行归档用对应版本 CLI 复核。迁移项目时从原始设计重新导出清单，为测试本身标注规格编号并生成新的执行证据。
+对 `FAIL`，先读报告里的设计章节，再打开用例和该批次的原始输出。Hypothesis 的缩减输入保存在 `pytest.log`。对 `MISSING`，检查是否绑定了正确编号、测试是否被跳过、是否真正断言了可观察结果。即使报告全绿，评审时仍应问「哪一种错误实现会让这个断言失败」。
+
+## 4. 复核同一次运行
+
+`verify` 发布一次完整结果后，`.ai/evidence.tsv` 指向批次目录及 `sources.tsv` 的 SHA-256。批次内有规格快照、版本标识、原始报告及文件摘要。运行了 Python 验收时还有 `pytest.xml` 和 `pytest.log`。未显式指定版本的 Python 现场运行以批次名标识。
+
+```sh
+"$probe" coverage --design docs/specs
+```
+
+要把本次验收交给同事，提供同版本 CLI、设计原文和保留相对路径的 `.ai/`。复核历史批次时，可指定该批次的清单和索引，例如在已还原对应设计的目录中，将 `run` 设为实际的 `.ai/runs/run-…` 路径后执行下面的命令。
+
+```sh
+"$probe" coverage "$run/specs.tsv" "$run/evidence.tsv" --design docs/specs
+```
+
+| 退出码 | 含义 | 下一步 |
+|---|---|---|
+| 0 | 所有已确认规格通过 | 保留报告和对应批次。 |
+| 1 | 有失败或缺失，或尚无已确认规格（0/0） | 按编号处理缺陷、补测或确认候选项。 |
+| 2 | 输入、工具或归档校验出错 | 读标准错误。常见原因是设计与清单不同步、原生报告版本不匹配、Python 收集失败或归档文件被改动。 |
+
+退出码 1 也可以产生完整证据。采集或输入出错时，顶层索引仍指向上一次完整运行。校验和用于发现归档漂移，证据来源由产出方和版本化发布记录确认。
+
+旧版两列无表头规格与三列自报证据仍可用 `coverage SPECS.tsv EVIDENCE.tsv` 汇总，报告会标出其来源。复核旧版 Bazel 归档时使用同版本 CLI。迁移到当前流程时从原始设计重新导出清单，给用例标注规格编号，再做一次现场验收。
