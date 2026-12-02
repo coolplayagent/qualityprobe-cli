@@ -54,19 +54,23 @@ pub fn label_for(path: &Path, override_label: Option<&str>) -> Result<String, St
     if let Some(label) = override_label {
         return TestCase::new(label, "x").map(|_| label.to_owned());
     }
-    let dir = path
-        .parent()
-        .and_then(Path::to_str)
-        .ok_or_else(|| format!("{}: cannot determine a Bazel label", path.display()))?;
-    let dir = dir.replace(std::path::MAIN_SEPARATOR, "/");
-    if dir.starts_with('/') || dir.contains(':') || dir.contains("..") || dir.is_empty() {
-        return Err(format!("{}: cannot derive a Bazel label from an absolute or parent path", path.display()));
+    // Drop the leading `.` that a scan rooted at `.` leaves on every path.
+    let parts: Vec<_> = path
+        .components()
+        .filter(|c| matches!(c, std::path::Component::Normal(_)))
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    let (dir, name) = parts.split_last().ok_or_else(|| {
+        format!("{}: cannot determine a Bazel label", path.display())
+    })?;
+    if dir.is_empty() || dir.iter().any(|p| p.contains(':') || p.contains("..")) {
+        return Err(format!(
+            "{}: tests at the workspace root need target = \"//pkg:target\" or --target",
+            path.display()
+        ));
     }
-    Ok(format!("//{dir}:{last}", last = path
-        .parent()
-        .and_then(Path::file_name)
-        .and_then(|n| n.to_str())
-        .ok_or("invalid directory name")?))
+    let last = dir.last().expect("dir is non-empty");
+    Ok(format!("//{}:{last}", dir.join("/")))
 }
 
 /// Scan `root` recursively for `.rs` files outside excluded directories.
@@ -152,8 +156,11 @@ fn attribute_on(line: &str) -> Option<Result<(String, Method, Option<String>), S
     let args = args.trim_end().strip_suffix(')')?;
     let invalid = || format!("expected `#[qualityprobe::spec(\"ID\", method)]`, got {line:?}");
     let mut parts = args.split(',');
-    let id = parts.next()?.trim();
-    let method = parts.next()?.trim();
+    let id = parts.next().unwrap_or("").trim();
+    let Some(method) = parts.next() else {
+        return Some(Err(invalid()));
+    };
+    let method = method.trim();
     let third = parts.next();
     if parts.next().is_some() {
         return Some(Err(invalid()));
@@ -270,6 +277,12 @@ mod tests {
         );
         assert!(label_for(Path::new("/abs/x.rs"), None).is_err());
         assert!(label_for(Path::new("../x.rs"), None).is_err());
+        // A scan rooted at `.` produces `./src/...`; the label must not keep the dot.
+        assert_eq!(
+            label_for(Path::new("./src/x.rs"), None).unwrap(),
+            "//src:src"
+        );
+        assert!(label_for(Path::new("./x.rs"), None).is_err(), "root needs an explicit target");
     }
 
     #[test]
