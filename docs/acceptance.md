@@ -52,16 +52,16 @@ head -n 2 live.txt
 | 汇总打包 | 下载四个 runner 的产物，组装成只有 `qualityprobe-cli/` 一个顶层目录的 skill 包。检查每个原生文件的 CPU 架构、可执行权限和字节一致性，然后从解压目录运行项目自身的完整验收。 |
 | 标签发布 | 将 skill 包、验收证据包和 `SHA256SUMS` 上传到同一 GitHub Release，再部署同版本的 Pages 报告。重试已有发布时，从已发布的证据包读取报告，保持页面与下载内容一致。 |
 
-`workflow_dispatch` 用于预演构建与验收，`vX.Y.Z` 标签触发正式发布。发布前应同步 Cargo 版本、Bazel 模块版本和归档文件名。[发布工作流](../.github/workflows/release.yml) · [下载与报告](https://stevetdp.github.io/qualityprobe-cli/)
+`workflow_dispatch` 用于预演构建与验收，`vX.Y.Z` 标签触发正式发布。发布前应同步 Cargo 版本、Bazel 模块版本和归档文件名。[发布工作流](../.github/workflows/release.yml) · [下载与报告](https://coolplayagent.github.io/qualityprobe-cli/)
 
 ## 离线复核已发布的证据
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.5.0` 为例，在 Linux 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/stevetdp/qualityprobe-cli/releases)
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.5.0` 为例，在 Linux 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
 
 ```sh
 tag=v0.5.0
 dist=$(mktemp -d)
-gh release download "$tag" --repo stevetdp/qualityprobe-cli --dir "$dist" \
+gh release download "$tag" --repo coolplayagent/qualityprobe-cli --dir "$dist" \
   --pattern "qualityprobe-cli-$tag.tar.gz" \
   --pattern "qualityprobe-cli-acceptance-$tag.tar.gz" --pattern SHA256SUMS
 cd "$dist"
