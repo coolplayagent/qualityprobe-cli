@@ -61,7 +61,7 @@ rust_test(
     size = "small",
     srcs = ["tests/bazel/installed_skill.rs"],
     data = [":host_skill_archive"] + glob(["tests/fixtures/coverage/**"]),
-    deps = ["//crates/qualityprobe"],
+    proc_macro_deps = ["//crates/qualityprobe"],
     edition = "2021",
     rustc_env = {"QUALITYPROBE_ARCHIVE": "$(rootpath :host_skill_archive)"},
     target_compatible_with = ["@platforms//os:linux", "@platforms//cpu:x86_64"],

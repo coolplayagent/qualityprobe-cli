@@ -13,8 +13,6 @@ rust_test(
     name = "coverage_tests",
     size = "small",
     crate = ":coverage",
-    deps = [
-        "@crates//:proptest",
-        "//crates/qualityprobe",
-    ],
+    deps = ["@crates//:proptest"],
+    proc_macro_deps = ["//crates/qualityprobe"],
 )
