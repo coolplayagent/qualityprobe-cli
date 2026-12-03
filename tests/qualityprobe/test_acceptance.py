@@ -153,6 +153,26 @@ NATIVE = """<testsuite name="native" tests="1">
 </testsuite>"""
 
 
+@pytest.mark.spec("SPEC-05")
+def test_pause_example_exposes_untested_state(tmp_path):
+    guide = skill_reference("fe-wiki-review.md").read_text(encoding="utf-8")
+    example = guide.split("~~~markdown\n", 1)[1].split("\n~~~", 1)[0]
+    path = tmp_path / "pause.spec.md"
+    path.write_text(example, encoding="utf-8")
+    specs = ".ai/qualityprobe/specs.tsv"
+    run(tmp_path, "specs", "export", path.name, "--output", specs)
+    run(tmp_path, "specs", "check", path.name, specs)
+
+    # The native report supplies evidence only for the response code.
+    (tmp_path / "response.xml").write_text(
+        NATIVE.replace('name="receipt"', 'name="returns_204"').replace('value="A"', 'value="PAUSE-07"'))
+    live = run(tmp_path, "verify", "--design", path.name, "--junit", "response.xml",
+               "--revision", "build1", code=1)
+    assert re.search(r"^PASS\tPAUSE-07\t[^\n]*204", live, re.MULTILINE)
+    assert re.search(r"^MISSING\tPAUSE-08\t[^\n]*保持暂停", live, re.MULTILINE)
+    assert run(tmp_path, "coverage", "--design", path.name, code=1) == live
+
+
 @pytest.fixture
 def mixed_batch(tmp_path):
     path = design(tmp_path, "A", "B", "C", "D", "E", "F-Q")

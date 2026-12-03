@@ -3,7 +3,7 @@ name: qualityprobe-cli
 description: Agent 在设计阶段和开发阶段都必须使用本 skill。设计时从原文提取可验收行为和待裁决项，开发时以 pytest 或 JUnit 逐条验收实现，也可用修复前后版本检验断言。
 metadata:
   short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
-  version: "0.9.1"
+  version: "0.9.2"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -23,7 +23,7 @@ metadata:
 
 本 skill 的产物统一放在消费项目根目录的 `.ai/qualityprobe/`。设计原文、已有测试和原生报告作为输入。新整理的需求表放在 `design/` 下，按原文章节标明来源文件、版本或 FE 编号。新验收测试放在 `tests/`，历史缺陷实验放在 `challenges/`，这些子目录均相对于 `.ai/qualityprobe/`。
 
-每条验收规格写成可以从外部观察的业务结果，让需求方可以据此判断实现。把独立的预期分开编号。若自然语言有两种合理解释，先给一个能区分它们的例子，等待需求方确认。
+每条验收规格写成可以从外部观察的业务结果。同一请求的返回码正确时，业务状态仍可能出错；原文分别承诺了两者，就给它们各一个编号，让漏测的结果能单独显示为 `MISSING`。若自然语言有两种合理解释，先给一个能区分它们的例子，等待需求方确认。
 
 ## 定位指定功能的设计文档
 
@@ -102,3 +102,5 @@ design="$artifacts/design"
 从消费项目根目录运行。仅导入原生报告的项目可直接用预编译 CLI。每批验收将规格快照、pytest 日志、原始报告和校验和保存在 `.ai/qualityprobe/runs/`。最新完整批次由 `.ai/qualityprobe/evidence.tsv` 指向，复核只需 CLI 和归档。
 
 `Coverage` 统计所有关联断言通过的规格，`Reach` 统计实际得到业务断言通过或失败结论的规格。两者的分母都是已确认规格。报告逐项给出 PASS、FAIL、MISSING 或 PENDING、章节和用例。未确认或含待定值的条目另列。全部已确认项通过返回 0，部分失败、缺失或尚无已确认规格返回 1，输入和运行工具错误返回 2。
+
+转测前先列出需要处理的 `FAIL`、`MISSING` 编号及对应证据，再给出覆盖率和待裁决项。已有转测问题单时，按[问题单回查](references/historical-defects.md#转测问题单回查)找出漏列的功能、缺失的验收或未识别错误的断言。

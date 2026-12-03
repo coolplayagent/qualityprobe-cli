@@ -4,6 +4,8 @@
 
 假设设计里有 10 条已确认规格，7 条通过、2 条被测试发现有缺陷、1 条还没有测试。报告会给出 **`Coverage: 7/10`** 和 **`Reach: 9/10`**。失败项会列出设计章节和具名用例，方便追查实际行为偏离了哪条承诺。两个数字都按规格编号计数。
 
+转测前先看哪些编号需要修复或补验。转测后发现功能问题，可以用当时的设计、清单和报告追查漏在哪一步。[暂停沙箱的拆分示例](skills/qualityprobe-cli/references/fe-wiki-review.md#示例暂停沙箱) · [转测问题单回查](skills/qualityprobe-cli/references/historical-defects.md#转测问题单回查)
+
 ## 第一次使用
 
 Agent 在设计和开发阶段都必须使用本 skill。设计时从原文整理可独立验收的规格与待决问题，开发时用真实入口验证这些规格。消费项目可将这条约定写入自己的 `AGENTS.md`。本 skill 生成的设计、测试与证据统一放在项目根目录的 `.ai/qualityprobe/`。

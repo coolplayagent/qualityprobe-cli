@@ -42,7 +42,7 @@ cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
 head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 26 条已确认规格，预期为 `Coverage: 26/26`、`Reach: 26/26`。Java、GoogleTest、Rust 和 Jest 各有独立编号，漏测某个框架时可在报告里找到对应的 MISSING 项。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 27 条已确认规格，预期为 `Coverage: 27/27`、`Reach: 27/27`。其中 SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
 

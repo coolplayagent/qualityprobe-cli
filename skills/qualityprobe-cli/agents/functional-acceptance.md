@@ -9,4 +9,4 @@ description: 从已确认的功能清单推导可观察断言，用 Python 或�
 
 - 从项目真实入口选择验证方式。固定边界写示例，多组输入都应成立的行为写 Hypothesis 属性测试。把断言预期从设计独立推导，给每个样本准备可重置的状态。
 - 在该产物目录的 `tests/` 中用 `@pytest.mark.spec("编号")` 关联用例，在测试主体中对实际产品结果写显式 `assert`。为没有外部入口的行为复用[具名原生测试证据](../references/native-junit.md)。入口不可达或没有验证手段时，保留规格并说明缺失原因。[断言与反例](../references/test-design.md)
-- 用预编译 CLI 执行 `verify --design "$design" --artifacts "$artifacts"`，再用 `coverage --design "$design" --artifacts "$artifacts"` 复核同一批次。默认工作区可省略两条命令的 `--artifacts`。将通过率、触达率、失败和缺失编号连同原文章节交回主 agent。属性失败时附原始日志路径和可重放的输入。
+- 用预编译 CLI 执行 `verify --design "$design" --artifacts "$artifacts"`，再用 `coverage --design "$design" --artifacts "$artifacts"` 复核同一批次。默认工作区可省略两条命令的 `--artifacts`。转测前把 FAIL 和 MISSING 逐项交给开发者，附编号、原文章节、失败用例或缺测原因、证据路径。属性失败时附可重放的输入。随后汇总通过率、触达率，单列 PENDING。
