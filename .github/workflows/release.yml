@@ -69,6 +69,14 @@ jobs:
           $dir = New-Item -ItemType Directory -Force "release-inputs/$env:PLATFORM"
           $probe = "$dir/$env:BINARY"
           Copy-Item "$bin/src/qualityprobe/$env:BINARY" $probe
+          $expected = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = & $probe --version
+          if ($LASTEXITCODE -ne 0 -or $version -cne "qualityprobe-cli $expected") { throw "Unexpected CLI version: $version" }
+          $json = & $probe capabilities --format json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $caps = ($json -join "`n") | ConvertFrom-Json -ErrorAction Stop
+          if ($caps.cli_version -cne $expected -or "$($caps.platform.os)-$($caps.platform.architecture)" -cne $env:PLATFORM -or $caps.capabilities -cnotcontains 'runtime.capabilities.v1') { throw "Capabilities differ from the release target: $json" }
           $fixture = "tests/fixtures/coverage"
           & $probe specs export $fixture --output .ai/qualityprobe/specs.tsv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

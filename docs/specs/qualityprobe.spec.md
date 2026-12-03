@@ -44,4 +44,13 @@
 | WORK-01 | workspace | 逐批保留证据和原始报告，执行或输入错误时保持上次完整证据可复核。 |
 | WORK-02 | workspace | 消费项目中，skill 派生的设计、验收测试、规格清单、运行证据、缓存和缺陷实验统一归入项目根目录的 `.ai/qualityprobe/`。默认验收从该目录读取输入，旧位置的完整归档可只读复核。 |
 
+## 4 离线查询 CLI
+
+<!-- qualityprobe:requirements -->
+
+| 编号 | 模块 | 功能描述 |
+|---|---|---|
+| CLI-01 | runtime | 在空目录独立运行 `--version` 或 `-V`，以退出码 0 仅输出一行 `qualityprobe-cli X.Y.Z`，版本与发布包一致。 |
+| CLI-02 | runtime | `capabilities` 默认列出当前 CLI 的能力，`--format json` 输出含整数 schema_version、cli_version、当前二进制平台和版本化能力 ID 的 JSON。查询可在没有项目、Python 或配置的空目录执行，目录保持为空。无效格式返回 2。 |
+
 [如何运行这份基线的验收用例](../acceptance.md) · [逐项结果与计数规则](../coverage.md)

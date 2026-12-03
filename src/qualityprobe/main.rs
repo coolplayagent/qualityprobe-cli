@@ -1,3 +1,5 @@
+mod runtime;
+
 use coverage::application::assess;
 use coverage::domain::{Binding, Report, Status};
 use coverage::infrastructure::{read_evidence, read_specs, write_atomic, WORKSPACE};
@@ -8,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
+qualityprobe-cli --version | -V
+qualityprobe-cli capabilities [--format table|json]
 qualityprobe-cli specs export DESIGN [--output FILE]
 qualityprobe-cli specs check DESIGN SPECS.tsv
 qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID] [--binding single|shared]
@@ -93,6 +97,11 @@ fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
 
 fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
     match args {
+        [flag] if flag == "--version" || flag == "-V" => {
+            writeln!(out, "qualityprobe-cli {}", runtime::VERSION).map_err(|e| e.to_string())?;
+            Ok(0)
+        }
+        [cmd, rest @ ..] if cmd == "capabilities" => runtime::capabilities(rest, out),
         [help] if help == "--help" || help == "-h" => {
             writeln!(out, "{USAGE}").map_err(|e| e.to_string())?;
             Ok(0)
