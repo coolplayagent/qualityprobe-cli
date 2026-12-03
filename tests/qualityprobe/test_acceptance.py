@@ -26,36 +26,57 @@ def design(project, *ids):
             "| ID | Module | Description |\n|---|---|---|\n")
     path.write_text(text + "".join(f"| {i} | product | Accept {i} |\n" for i in ids),
                     encoding="utf-8")
-    run(project, "specs", "export", path.name, "--output", ".ai/specs.tsv")
+    run(project, "specs", "export", path.name, "--output", ".ai/qualityprobe/specs.tsv")
     return path
 
 
 def batch(project):
-    row = (project / ".ai/evidence.tsv").read_text().splitlines()[1]
-    return project / ".ai" / row.split("\t")[0]
+    row = (project / ".ai/qualityprobe/evidence.tsv").read_text().splitlines()[1]
+    return project / ".ai/qualityprobe" / row.split("\t")[0]
 
 
-@pytest.mark.spec("SPEC-01", "SPEC-02", "SPEC-03")
-def test_export_and_check(tmp_path):
+@pytest.mark.spec("SPEC-01")
+def test_export_ignores_example_markers(tmp_path):
     path = design(tmp_path, "A", "B")
     original = path.read_text()
     path.write_text(original + "\n```md\n<!-- qualityprobe:requirements -->\n```\n")
     text = run(tmp_path, "specs", "export", ".")
     assert text.splitlines()[1:] == [
         f"{i}\tdesign.spec.md\tProduct / Behaviour\tproduct\tAccept {i}" for i in ("A", "B")]
+
+
+@pytest.mark.spec("SPEC-02")
+def test_check_detects_drift(tmp_path):
+    path = design(tmp_path, "A", "B")
+    original = path.read_text()
     path.write_text(original.replace("| B |", "| C |").replace("Accept A", "Change A"))
-    error = run(tmp_path, "specs", "check", ".", ".ai/specs.tsv", code=2)
+    error = run(tmp_path, "specs", "check", ".", ".ai/qualityprobe/specs.tsv", code=2)
     assert all(i in error for i in ("A: description", "B: not declared", "C: missing"))
+
+
+@pytest.mark.spec("SPEC-03")
+def test_invalid_requirements_are_rejected(tmp_path):
+    path = design(tmp_path, "A", "B")
+    original = path.read_text()
     for invalid in (original.replace("| B |", "| A |"), original.replace("Accept A", ""),
                     original.split("| ID")[0], original[original.index("<!--"):]):
         path.write_text(invalid)
-        run(tmp_path, "specs", "export", ".", code=2)
+        assert run(tmp_path, "specs", "export", ".", code=2).strip()
 
 
-@pytest.mark.spec("RUN-01", "DIST-01")
+@pytest.mark.spec("DIST-01")
+def test_consumer_without_build_tools(tmp_path):
+    path = design(tmp_path, "A")
+    tests = tmp_path / "test_installed.py"
+    tests.write_text('import pytest\n@pytest.mark.spec("A")\ndef test_value(): assert 4 == 2 + 2\n')
+    text = run(tmp_path, "verify", "--design", path.name, "--tests", tests.name, isolated=True)
+    assert "PASS\tA" in text
+
+
+@pytest.mark.spec("RUN-01")
 def test_python_property_distinguishes_a_real_mutant(tmp_path):
     design(tmp_path, "REFUND")
-    tests = tmp_path / "tests/qualityprobe"
+    tests = tmp_path / ".ai/qualityprobe/tests"
     tests.mkdir(parents=True)
     (tests / "test_refund.py").write_text("""
 import pytest, subprocess, sys
@@ -92,18 +113,19 @@ NATIVE = """<testsuite name="native" tests="1">
 </testsuite>"""
 
 
-@pytest.mark.spec("RUN-02", "RUN-03", "COV-02", "AUD-01", "WORK-01")
-def test_native_and_python_results_and_archives(tmp_path):
+@pytest.fixture
+def mixed_batch(tmp_path):
     path = design(tmp_path, "A", "B", "C", "D", "E", "F-Q")
-    tests = tmp_path / "tests/qualityprobe"
+    tests = tmp_path / ".ai/qualityprobe/tests"
     tests.mkdir(parents=True)
     (tests / "test_flow.py").write_text("""
 import pytest
 
-@pytest.mark.spec("A", "B")
+@pytest.mark.spec("B")
 def test_pass(): assert 2 + 2 == 4
-@pytest.mark.spec("B", "C")
-def test_skip(): pytest.skip("unavailable")
+@pytest.mark.parametrize("value", [pytest.param(1, marks=pytest.mark.spec("B")),
+                                   pytest.param(2, marks=pytest.mark.spec("C"))])
+def test_skip(value): pytest.skip("unavailable")
 @pytest.mark.spec("D")
 def test_error(): raise RuntimeError("service unavailable")
 @pytest.mark.spec("E")
@@ -116,17 +138,27 @@ def test_expected_failure(): assert False
     xml.write_text(NATIVE)
     verify = ["verify", "--design", path.name, "--junit", xml.name, "--revision", "build1"]
     accepted = run(tmp_path, *verify, code=1)
+    return accepted, verify
+
+
+@pytest.mark.spec("RUN-03")
+def test_skipped_empty_and_error_cases_are_not_passes(mixed_batch):
+    accepted, _ = mixed_batch
     assert accepted.startswith("Coverage: 1/5\nReach: 2/5")
     for status in ("PASS\tA", "MISSING\tB", "MISSING\tC", "MISSING\tD", "MISSING\tE", "PENDING\tF-Q"):
         assert status in accepted
-    archived = batch(tmp_path)
-    assert run(tmp_path, "coverage", "--design", path.name, code=1) == accepted
+
+
+@pytest.mark.spec("RUN-02")
+def test_native_report_receipts_and_bindings(tmp_path):
+    path = design(tmp_path, "A", "F-Q")
+    xml = tmp_path / "native.xml"
+    verify = ["verify", "--design", path.name, "--junit", xml.name, "--revision", "build1"]
     for invalid in [NATIVE.replace("build1", "old"), NATIVE.replace('value="1"', 'value="2"'),
                     NATIVE.replace('value="A"', 'value="UNKNOWN"'),
                     NATIVE.replace('value="A"', 'value="F-Q"'), NATIVE[:-13]]:
         xml.write_text(invalid)
-        run(tmp_path, *verify, code=2)
-        assert batch(tmp_path) == archived
+        assert run(tmp_path, *verify, code=2).strip()
     xml.write_text(NATIVE.replace('name="receipt"', 'name="receipt" assertions="0"'))
     only_report = tmp_path / "native-only"
     only_report.mkdir()
@@ -134,15 +166,31 @@ def test_expected_failure(): assert False
     no_assert = run(only_report, "verify", "--design", ".", "--junit", str(xml),
                     "--revision", "build1", code=1)
     assert no_assert.startswith("Coverage: 0/1\nReach: 0/1")
+
+
+@pytest.mark.spec("WORK-01")
+def test_publication_preserves_last_complete_batch(tmp_path, mixed_batch):
+    accepted, verify = mixed_batch
+    archived = batch(tmp_path)
+    xml = tmp_path / "native.xml"
+    xml.write_text(NATIVE.replace("build1", "old"))
+    run(tmp_path, *verify, code=2)
+    assert batch(tmp_path) == archived
     xml.write_text(NATIVE)
     assert run(tmp_path, *verify, code=1) == accepted and batch(tmp_path) != archived
     assert (archived / "pytest.log").is_file()
+
+
+@pytest.mark.spec("AUD-01")
+def test_offline_replay_rechecks_original_sources(tmp_path, mixed_batch):
+    accepted, _ = mixed_batch
+    assert run(tmp_path, "coverage", "--design", "design.spec.md", code=1) == accepted
     latest = batch(tmp_path)
     (latest / "native-0.xml").write_text(NATIVE.replace("receipt", "other"))
-    run(tmp_path, "coverage", "--design", path.name, code=2)
+    assert "checksum" in run(tmp_path, "coverage", "--design", ".", code=2)
 
 
-@pytest.mark.spec("COV-01", "COV-03")
+@pytest.mark.spec("COV-01")
 @settings(deadline=None, max_examples=16)
 @given(st.lists(st.sampled_from(["A", "B"]), min_size=1), st.booleans())
 def test_legacy_evidence_order(ids, failed):
@@ -160,15 +208,23 @@ def test_legacy_evidence_order(ids, failed):
             assert result.startswith(f"Coverage: {count}/2\nReach: {len(set(ids))}/2")
             observed.append(result)
         assert observed[0] == observed[1]
-        for invalid in (b"A\tOne\nA\tDuplicate\n", b"A\tBroken\rfield\n"):
-            specs.write_bytes(invalid)
-            run(project, "coverage", specs.name, "ev.tsv", code=2)
 
 
-@pytest.mark.spec("COV-02", "RUN-03")
+@pytest.mark.spec("COV-03")
+def test_legacy_crlf_and_invalid_records(tmp_path):
+    specs = tmp_path / "specs.tsv"
+    specs.write_bytes(b"A\tFirst\r\n")
+    (tmp_path / "ev.tsv").write_bytes(b"A\tcase\tpass\r\n")
+    assert "PASS\tA" in run(tmp_path, "coverage", specs.name, "ev.tsv")
+    for invalid in (b"A\tOne\nA\tDuplicate\n", b"A\tBroken\rfield\n"):
+        specs.write_bytes(invalid)
+        assert run(tmp_path, "coverage", specs.name, "ev.tsv", code=2).strip()
+
+
+@pytest.mark.spec("COV-02")
 def test_ten_specifications_have_two_different_rates(tmp_path):
     path = design(tmp_path, *(f"S{i}" for i in range(10)))
-    tests = tmp_path / "tests/qualityprobe"
+    tests = tmp_path / ".ai/qualityprobe/tests"
     tests.mkdir(parents=True)
     # One parameterized function supplies nine named results. S9 is deliberately unbound.
     (tests / "test_limits.py").write_text("""
@@ -183,3 +239,110 @@ def test_maximum(value):
     text = run(tmp_path, "verify", "--design", path.name, code=1)
     assert text.startswith("Coverage: 7/10\nReach: 9/10\n")
     assert "FAIL\tS7" in text and "FAIL\tS8" in text and "MISSING\tS9" in text
+
+
+@pytest.mark.spec("RUN-04")
+def test_shared_result_requires_explicit_compatibility(tmp_path):
+    path = design(tmp_path, "A", "B")
+    tests = tmp_path / ".ai/qualityprobe/tests"
+    tests.mkdir()
+    case = tests / "test_caps.py"
+    case.write_text('import pytest\n@pytest.mark.spec("A", "B")\n'
+                    'def test_cap(): assert 0 <= 100\n')
+    verify = ["verify", "--design", path.name]
+    shared = run(tmp_path, *verify, "--binding", "shared")
+    assert shared.startswith("Coverage: 2/2") and "Binding: shared" in shared
+    previous = batch(tmp_path)
+    error = run(tmp_path, *verify, code=2)
+    assert all(s in error for s in ("test_cap", "multiple spec IDs", "A", "B"))
+    assert batch(tmp_path) == previous
+    assert run(tmp_path, "coverage", "--design", path.name) == shared
+    case.unlink()
+    xml = tmp_path / "native.xml"
+    xml.write_text(NATIVE.replace('<property name="spec_id" value="A"/>',
+                                  '<property name="spec_id" value="A"/><property name="spec_id" value="B"/>'))
+    error = run(tmp_path, *verify, "--junit", xml.name, "--revision", "build1", code=2)
+    assert "multiple spec IDs" in error and "receipt" in error
+    assert batch(tmp_path) == previous
+
+
+@pytest.mark.spec("RUN-05")
+def test_frozen_challenge_needs_an_attributable_business_failure(tmp_path):
+    path = design(tmp_path, "VALID", "CAP", "OPEN-Q")
+    before, after = (tmp_path / name for name in ("old.py", "fixed.py"))
+    before.write_text("print(0)\n")
+    after.write_text("import sys\nprint(min(int(sys.argv[1]), 100))\n")
+    case = tmp_path / "test_refund.py"
+    source = """import os, subprocess, sys, pytest
+@pytest.mark.spec("VALID")
+def test_valid():
+    returned = subprocess.check_output([sys.executable, os.environ["QUALITYPROBE_TARGET"], "40"])
+    assert int(returned) == 40
+"""
+    case.write_text(source)
+    args = ["challenge", "VALID", path.name, case.name, before.name, after.name]
+    text = run(tmp_path, *args)
+    assert text.startswith("DISTINGUISHED\tVALID\n")
+    assert not (tmp_path / ".ai/qualityprobe/evidence.tsv").exists()
+    for phase, status, code in (("before", "FAIL", 1), ("after", "PASS", 1)):
+        directory = tmp_path / next(line.split("\t", 2)[-1] for line in text.splitlines()
+                                    if line.startswith(phase + "\t"))
+        replay = run(tmp_path, "coverage", directory / "specs.tsv", directory / "evidence.tsv",
+                     "--design", path.name, code=code)
+        assert f"{status}\tVALID" in replay and "MISSING\tCAP" in replay
+        assert (directory / "witness-test.py").read_text() == source
+    for replacement in ("assert int(returned) <= 100", 'pytest.skip("unavailable")',
+                        'raise RuntimeError("unavailable")'):
+        case.write_text(source.replace("assert int(returned) == 40", replacement))
+        assert run(tmp_path, *args, code=1).startswith("NOT_DISTINGUISHED\tVALID")
+    # A red case on one build and a different green case on the other are not a witness.
+    case.write_text(source.replace("def test_valid():", """
+@pytest.mark.parametrize("label", [subprocess.check_output(
+    [sys.executable, os.environ["QUALITYPROBE_TARGET"], "40"], text=True).strip()])
+def test_valid(label):"""))
+    mismatch = run(tmp_path, *args, code=1)
+    assert mismatch.startswith("NOT_DISTINGUISHED\tVALID") and "[0]" in mismatch and "[40]" in mismatch
+    assert "identical" in run(tmp_path, *args[:-1], before.name, code=2)
+    assert "pending" in run(tmp_path, "challenge", "OPEN-Q", *args[2:], code=2)
+
+
+@pytest.mark.spec("WORK-02")
+def test_workspace_isolated_and_legacy_archive_still_readable(tmp_path):
+    import hashlib
+    import shutil
+
+    path = design(tmp_path, "A")
+    workspace = tmp_path / ".ai/qualityprobe"
+    tests = workspace / "tests"
+    tests.mkdir()
+    (tests / "test_value.py").write_text("""import pytest
+from hypothesis import given, strategies as st
+@pytest.mark.spec("A")
+@given(st.integers())
+def test_value(n): assert n + 1 > n
+""")
+    report = run(tmp_path, "verify", "--design", path.name)
+    assert "Binding: single" in report and "test_value" in report
+    assert {p.name for p in tmp_path.iterdir()} == {path.name, ".ai"}
+    assert list((tmp_path / ".ai").iterdir()) == [workspace]
+    assert run(tmp_path, "coverage", "--design", path.name) == report
+
+    # Recreate a pre-binding archive using the public v0.6 inventory format.
+    old = tmp_path / "old"
+    legacy = old / ".ai"
+    shutil.copytree(workspace, legacy)
+    shutil.copy(path, old)
+    pointer = legacy / "evidence.tsv"
+    _, row = pointer.read_text().splitlines()
+    relative, _ = row.split("\t")
+    archived = legacy / relative
+    (archived / "binding.txt").unlink()
+    inventory = archived / "sources.tsv"
+    lines = [line for line in inventory.read_bytes().splitlines(keepends=True)
+             if not line.startswith(b"binding.txt\t")]
+    inventory.write_bytes(b"".join(lines))
+    seal = hashlib.sha256(inventory.read_bytes()).hexdigest()
+    pointer.write_text(f"run\tsources_sha256\n{relative}\t{seal}\n")
+    legacy_report = run(old, "coverage", "--design", path.name)
+    assert legacy_report == report.replace("Binding: single\n", "")
+    assert not (legacy / "qualityprobe").exists()

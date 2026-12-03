@@ -9,11 +9,11 @@
 在新的空目录中创建下面两个文件。后面的命令都从这个目录运行。
 
 ```text
-docs/specs/json.spec.md
-tests/qualityprobe/test_json_cli.py
+.ai/qualityprobe/design/json.spec.md
+.ai/qualityprobe/tests/test_json_cli.py
 ```
 
-**规格文件** `docs/specs/json.spec.md`。让每行只表达一个可独立判断的结果，表格前的标记用于 CLI 提取需求。请把代码块里的内容保存为 Markdown。
+**规格文件** `.ai/qualityprobe/design/json.spec.md`。让每行只表达一个可独立判断的结果，表格前的标记用于 CLI 提取需求。请把代码块里的内容保存为 Markdown。
 
 ```markdown
 # JSON 格式化命令
@@ -28,7 +28,7 @@ tests/qualityprobe/test_json_cli.py
 | JSON-02 | formatter | 标准输入是一段未闭合的 JSON 数组时，命令以非零状态退出。 |
 ```
 
-**测试文件** `tests/qualityprobe/test_json_cli.py`。先只写第一条的属性测试。预期值来自送入程序的数组，测试会经过真实的命令行入口。
+**测试文件** `.ai/qualityprobe/tests/test_json_cli.py`。先只写第一条的属性测试。预期值来自送入程序的数组，测试会经过真实的命令行入口。
 
 ```python
 import json
@@ -60,23 +60,23 @@ def test_preserves_array(values):
 Linux 或 WSL 下创建测试环境，指定 CLI 应调用的解释器，导出规格，再运行验收。
 
 ```sh
-python3 -m venv .venv
-export QUALITYPROBE_PYTHON="$PWD/.venv/bin/python"
+python3 -m venv .ai/qualityprobe/venv
+export QUALITYPROBE_PYTHON="$PWD/.ai/qualityprobe/venv/bin/python"
 "$QUALITYPROBE_PYTHON" -m pip install pytest hypothesis
-"$probe" specs export docs/specs --output .ai/specs.tsv
-"$probe" specs check docs/specs .ai/specs.tsv
-"$probe" verify --design docs/specs
+"$probe" specs export .ai/qualityprobe/design --output .ai/qualityprobe/specs.tsv
+"$probe" specs check .ai/qualityprobe/design .ai/qualityprobe/specs.tsv
+"$probe" verify --design .ai/qualityprobe/design
 ```
 
 Windows PowerShell 对应命令如下。将 `$probe` 设为包内适合本机架构的 `.exe` 绝对路径。[平台选择示例](../skills/qualityprobe-cli/SKILL.md#在消费项目中验收)
 
 ```powershell
-python -m venv .venv
-$env:QUALITYPROBE_PYTHON = (Resolve-Path .venv/Scripts/python.exe).Path
+python -m venv .ai/qualityprobe/venv
+$env:QUALITYPROBE_PYTHON = (Resolve-Path .ai/qualityprobe/venv/Scripts/python.exe).Path
 & $env:QUALITYPROBE_PYTHON -m pip install pytest hypothesis
-& $probe specs export docs/specs --output .ai/specs.tsv
-& $probe specs check docs/specs .ai/specs.tsv
-& $probe verify --design docs/specs
+& $probe specs export .ai/qualityprobe/design --output .ai/qualityprobe/specs.tsv
+& $probe specs check .ai/qualityprobe/design .ai/qualityprobe/specs.tsv
+& $probe verify --design .ai/qualityprobe/design
 ```
 
 应看到 `Coverage: 1/2`、`Reach: 1/2`。JSON-01 显示 `PASS`，JSON-02 显示 `MISSING`。这里 `verify` 返回 **1** 是预期结果。第一条测试即使生成 20 组输入，也只验证了一个规格编号。
@@ -94,8 +94,8 @@ def test_rejects_unclosed_array():
 只增加了测试，可以复用同一份规格清单。在 Linux 或 WSL 中运行下列命令，PowerShell 将命令开头的 `"$probe"` 换成 `& $probe`。
 
 ```sh
-"$probe" verify --design docs/specs
-"$probe" coverage --design docs/specs
+"$probe" verify --design .ai/qualityprobe/design
+"$probe" coverage --design .ai/qualityprobe/design
 ```
 
 两个命令都应返回 **0**，报告开头均为 `Coverage: 2/2`、`Reach: 2/2`。`verify` 执行测试，`coverage` 则读取上一次完整验收的归档。要追查一次失败或把同一次运行交给同事复核，参见[证据与退出码](coverage.md)。

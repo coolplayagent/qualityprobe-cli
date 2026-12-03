@@ -1,7 +1,9 @@
 """Embedded pytest collector for qualityprobe-cli. Runs in the consumer's interpreter."""
 import csv
+import os
 import re
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -21,8 +23,9 @@ def xml_text(text):
 
 
 class Collector:
-    def __init__(self, ids):
+    def __init__(self, ids, binding):
         self.ids = ids
+        self.binding = binding
         self.cases = {}
         self.phases = {}
         self.observed = set()
@@ -48,6 +51,9 @@ class Collector:
                     if not isinstance(spec_id, str) or spec_id not in self.ids:
                         raise pytest.UsageError(f"{item.nodeid}: unknown or pending spec {spec_id!r}")
                     ids.add(spec_id)
+            if self.binding == "single" and len(ids) > 1:
+                raise pytest.UsageError(f"{item.nodeid}: multiple spec IDs {sorted(ids)} share one "
+                                        "testcase result; split into separately named cases with one spec ID each")
             if item.nodeid in self.cases:
                 raise pytest.UsageError(f"duplicate node ID: {item.nodeid}")
             self.cases[item.nodeid] = sorted(ids)
@@ -128,12 +134,16 @@ def main():
         collector = Collector({
             row["spec_id"] for row in csv.DictReader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
             if not row["spec_id"].endswith("-Q") and "【待定" not in row["description"]
-        })
+        }, (directory / "binding.txt").read_text(encoding="utf-8"))
     # pytest assertion rewrites compiled under other settings must not be reused.
     sys.pycache_prefix = str(directory / "bytecode")
     sys.dont_write_bytecode = True
-    code = pytest.main(["-o", "addopts=", "-o", "enable_assertion_pass_hook=true", "--color=no", "-q", "--tb=short", "--", tests],
-                       plugins=[collector])
+    cache = Path(os.environ["HYPOTHESIS_STORAGE_DIRECTORY"]).parent / "pytest"
+    with tempfile.TemporaryDirectory(prefix="pytest-", dir=directory) as scratch:
+        code = pytest.main([
+            "-o", "addopts=", "-o", f"cache_dir={cache}", "-o", "enable_assertion_pass_hook=true",
+            "--basetemp", scratch, "--color=no", "-q", "--tb=short", "--", tests,
+        ], plugins=[collector])
     if code not in (0, 1, 5):
         return code
     if collector.incomplete:

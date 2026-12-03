@@ -14,6 +14,36 @@ pub struct Specification {
     pub source: Option<Source>,
 }
 
+impl Specification {
+    pub fn pending(&self) -> bool {
+        self.source.is_some() && (self.id.ends_with("-Q") || self.expectation.contains("【待定"))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Binding {
+    #[default]
+    Single,
+    Shared,
+}
+
+impl Binding {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "single" => Ok(Self::Single),
+            "shared" => Ok(Self::Shared),
+            _ => Err("expected binding 'single' or 'shared'".into()),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Shared => "shared",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Outcome {
     Pass,
@@ -55,8 +85,7 @@ pub struct Entry {
 
 impl Entry {
     pub fn pending(&self) -> bool {
-        self.spec.source.is_some()
-            && (self.spec.id.ends_with("-Q") || self.spec.expectation.contains("【待定"))
+        self.spec.pending()
     }
 
     pub fn reached(&self) -> bool {
@@ -88,6 +117,7 @@ impl Entry {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Report {
     pub entries: Vec<Entry>,
+    pub binding: Option<Binding>,
 }
 
 impl Report {

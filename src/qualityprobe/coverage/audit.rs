@@ -1,8 +1,8 @@
 //! Publish a run only after its archived inputs reproduce the live verdict.
 use crate::application::assess;
 use crate::design;
-use crate::domain::{Report, Specification};
-use crate::infrastructure::{contents, rows, write_atomic};
+use crate::domain::{Binding, Report, Specification};
+use crate::infrastructure::{contents, rows, write_atomic, WORKSPACE};
 use crate::junit;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -14,7 +14,7 @@ const INDEX: &str = "run\tsources_sha256";
 const SOURCES: &str = "file\tsha256";
 const PYTEST: &str = include_str!("pytest_runner.py");
 
-fn digest(bytes: &[u8]) -> String {
+pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -29,7 +29,12 @@ fn record(
     Ok(())
 }
 
-fn run_python(tests: &Path, dir: &Path, revision: &str) -> Result<(), String> {
+fn run_python(
+    tests: &Path,
+    dir: &Path,
+    revision: &str,
+    target: Option<&Path>,
+) -> Result<(), String> {
     if !tests.is_file() && !tests.is_dir() {
         return Err(format!(
             "expected a Python test directory or file: {}",
@@ -46,13 +51,25 @@ fn run_python(tests: &Path, dir: &Path, revision: &str) -> Result<(), String> {
     let log = dir.join("pytest.log");
     let out = fs::File::create(&log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    let status = Command::new(&python)
+    let mut command = Command::new(&python);
+    if let Some(path) = target {
+        command.env("QUALITYPROBE_TARGET", path);
+    }
+    let status = command
         .arg("-c")
         .arg(PYTEST)
         .arg(tests)
         .arg(dir)
         .arg(revision)
+        .env(
+            "HYPOTHESIS_STORAGE_DIRECTORY",
+            std::env::current_dir()
+                .map_err(|e| e.to_string())?
+                .join(WORKSPACE)
+                .join("cache/hypothesis"),
+        )
         .env_remove("PYTEST_ADDOPTS")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .stdout(Stdio::from(out))
         .stderr(Stdio::from(err))
@@ -72,13 +89,14 @@ pub fn verify(
     tests: Option<&Path>,
     native: &[PathBuf],
     revision: Option<&str>,
+    binding: Binding,
 ) -> Result<Report, String> {
     if !native.is_empty() && revision.is_none() {
         return Err(
             "--junit requires --revision with the build ID of the implementation under test".into(),
         );
     }
-    let project = Path::new(".ai");
+    let project = Path::new(WORKSPACE);
     let runs = project.join("runs");
     fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
     let temp = tempfile::Builder::new()
@@ -88,11 +106,45 @@ pub fn verify(
     let dir = temp.path();
     let run = dir.file_name().unwrap().to_str().unwrap();
     let revision = revision.unwrap_or(run);
+    let inputs = RunInputs {
+        tests,
+        native,
+        revision,
+        binding,
+        target: None,
+    };
+    let (report, seal) = capture(specs, dir, &inputs)?;
+    let index = format!("{INDEX}\nruns/{run}\t{seal}\n");
+    let _archived = temp.keep();
+    write_atomic(&project.join("evidence.tsv"), &index)?;
+    Ok(report)
+}
+
+pub(crate) struct RunInputs<'a> {
+    pub tests: Option<&'a Path>,
+    pub native: &'a [PathBuf],
+    pub revision: &'a str,
+    pub binding: Binding,
+    pub target: Option<&'a Path>,
+}
+
+pub(crate) fn capture(
+    specs: Vec<Specification>,
+    dir: &Path,
+    inputs: &RunInputs<'_>,
+) -> Result<(Report, String), String> {
+    let revision = inputs.revision;
     if revision.trim() != revision || revision.is_empty() || revision.chars().any(char::is_control)
     {
         return Err("expected a nonempty one-line revision".into());
     }
     let mut files = BTreeMap::new();
+    record(
+        dir,
+        "binding.txt",
+        inputs.binding.name().as_bytes(),
+        &mut files,
+    )?;
     record(dir, "revision.txt", revision.as_bytes(), &mut files)?;
     record(
         dir,
@@ -100,12 +152,16 @@ pub fn verify(
         design::export(&specs)?.as_bytes(),
         &mut files,
     )?;
-    for (i, path) in native.iter().enumerate() {
+    for (i, path) in inputs.native.iter().enumerate() {
         let xml = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         record(dir, &format!("native-{i}.xml"), &xml, &mut files)?;
     }
-    if let Some(path) = tests {
-        run_python(path, dir, revision)?;
+    if let Some(path) = inputs.tests {
+        if inputs.target.is_some() {
+            let frozen = fs::read(path).map_err(|e| e.to_string())?;
+            record(dir, "witness-test.py", &frozen, &mut files)?;
+        }
+        run_python(path, dir, revision, inputs.target)?;
         for name in ["pytest.xml", "pytest.log"] {
             let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
             files.insert(name.into(), digest(&bytes));
@@ -119,10 +175,7 @@ pub fn verify(
     let seal = digest(sources.as_bytes());
     let report = replay(specs, dir, &seal)?;
     write_atomic(&dir.join("evidence.tsv"), &format!("{INDEX}\n.\t{seal}\n"))?;
-    let index = format!("{INDEX}\nruns/{run}\t{seal}\n");
-    let _archived = temp.keep();
-    write_atomic(&project.join("evidence.tsv"), &index)?;
-    Ok(report)
+    Ok((report, seal))
 }
 
 fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, String> {
@@ -156,8 +209,18 @@ fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, S
     }
     let revision = files.remove("revision.txt").ok_or("missing run revision")?;
     let revision = std::str::from_utf8(&revision).map_err(|e| e.to_string())?;
+    let recorded_binding = match files.remove("binding.txt") {
+        Some(bytes) => Some(Binding::parse(
+            std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
+        )?),
+        None => None,
+    };
+    let binding = recorded_binding.unwrap_or(Binding::Shared);
     if files.remove("pytest.log").is_some() != files.contains_key("pytest.xml") {
         return Err("incomplete pytest evidence".into());
+    }
+    if files.remove("witness-test.py").is_some() && !files.contains_key("pytest.xml") {
+        return Err("missing execution evidence for archived witness test".into());
     }
     let mut evidence = Vec::new();
     for (name, raw) in files {
@@ -165,9 +228,12 @@ fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, S
             return Err(format!("unexpected run source {name}"));
         }
         let xml = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
-        evidence.extend(junit::evidence(xml, revision, &name).map_err(|e| format!("{name}: {e}"))?);
+        evidence.extend(
+            junit::evidence(xml, revision, &name, binding).map_err(|e| format!("{name}: {e}"))?,
+        );
     }
-    let report = assess(specs, evidence)?;
+    let mut report = assess(specs, evidence)?;
+    report.binding = recorded_binding;
     if let Some(entry) = report
         .entries
         .iter()

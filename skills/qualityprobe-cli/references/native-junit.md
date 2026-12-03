@@ -1,6 +1,6 @@
 # 复用原生测试报告
 
-项目用原有框架运行测试，在具名 testcase 的 JUnit 属性中写入 `spec_id`。一项用例验证多个行为时，每个编号写一项属性。包内 CLI 直接解析 UTF-8 XML。仅导入原生报告时无需 Python。
+项目用原有框架运行测试，在具名 testcase 上关联一个 `spec_id`。同一场景验证独立行为时，在测试框架里产生分别具名、各自有断言结果的 testcase。默认模式遇到一个结果绑定不同编号会给出用例名并返回 2。迁移期可用 `verify --binding shared` 复现旧版计分。包内 CLI 直接解析 UTF-8 XML。仅导入原生报告时无需 Python。
 
 ```sh
 "$probe" verify --design "$design" --junit report.xml --revision "$build_id"

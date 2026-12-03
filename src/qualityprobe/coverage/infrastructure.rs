@@ -4,6 +4,9 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
+/// Paths are relative to the consumer project root.
+pub const WORKSPACE: &str = ".ai/qualityprobe";
+
 /// Only replace the destination after all bytes have been written.
 pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
     let parent = path

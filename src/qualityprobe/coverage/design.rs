@@ -48,7 +48,7 @@ fn files_under(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         let kind = entry.file_type().map_err(|e| e.to_string())?;
-        if kind.is_dir() && entry.file_name() != ".git" {
+        if kind.is_dir() && entry.file_name() != ".git" && entry.file_name() != ".ai" {
             files_under(&path, files)?;
         } else if entry.file_name().to_string_lossy().ends_with(".spec.md") {
             if !kind.is_file() {

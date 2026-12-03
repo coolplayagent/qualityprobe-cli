@@ -1,5 +1,5 @@
 //! Read complete, version-bound JUnit suites. Suite totals alone cannot establish a case result.
-use crate::domain::{Evidence, Outcome};
+use crate::domain::{Binding, Evidence, Outcome};
 use roxmltree::{Document, Node};
 use std::collections::{BTreeSet, HashSet};
 
@@ -38,6 +38,7 @@ struct Counts {
 }
 
 struct Import<'a> {
+    binding: Binding,
     revision: &'a str,
     source: &'a str,
     names: HashSet<String>,
@@ -138,6 +139,9 @@ impl Import<'_> {
             outcome
         };
         let ids: BTreeSet<_> = properties(case, "spec_id").into_iter().collect();
+        if self.binding == Binding::Single && ids.len() > 1 {
+            return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; split into separately named cases with one spec ID each"));
+        }
         if !ids.is_empty() {
             let full = if class.is_empty() {
                 name.to_owned()
@@ -170,13 +174,19 @@ impl Import<'_> {
     }
 }
 
-pub fn evidence(xml: &str, revision: &str, source: &str) -> Result<Vec<Evidence>, String> {
+pub fn evidence(
+    xml: &str,
+    revision: &str,
+    source: &str,
+    binding: Binding,
+) -> Result<Vec<Evidence>, String> {
     let doc = Document::parse(xml).map_err(|e| format!("invalid JUnit XML: {e}"))?;
     let root = doc.root_element();
     if !named(root, "testsuite") && !named(root, "testsuites") {
         return Err("expected JUnit testsuite or testsuites".into());
     }
     let mut import = Import {
+        binding,
         revision,
         source,
         names: HashSet::new(),

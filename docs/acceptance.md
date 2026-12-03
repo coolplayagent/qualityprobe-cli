@@ -21,7 +21,7 @@ probe="$work/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 
 ## 在 Linux 本机复现发布验收
 
-接上面的本机包构建步骤，从仓库根目录运行。将设计和测试复制到新的消费目录，可以保留开发工作区已有的 `.ai/`。这里的 `QUALITYPROBE_CLI` 供**仓库自己的黑盒测试**调用已安装的原生二进制，`QUALITYPROBE_PYTHON` 供 CLI 选择 pytest 解释器。发布流水线使用 Python 3.12。[仓库的验收用例](../tests/qualityprobe/test_acceptance.py)
+接上面的本机包构建步骤，从仓库根目录运行。将设计和测试复制到新的消费目录，可以保留开发工作区已有的 `.ai/qualityprobe/`。这里的 `QUALITYPROBE_CLI` 供**仓库自己的黑盒测试**调用已安装的原生二进制，`QUALITYPROBE_PYTHON` 供 CLI 选择 pytest 解释器。发布流水线使用 Python 3.12。[仓库的验收用例](../tests/qualityprobe/test_acceptance.py)
 
 ```sh
 python3 -m venv "$work/venv"
@@ -29,20 +29,20 @@ export QUALITYPROBE_PYTHON="$work/venv/bin/python"
 "$QUALITYPROBE_PYTHON" -m pip install pytest hypothesis
 export QUALITYPROBE_CLI="$probe"
 
-mkdir -p "$work/consumer/docs" "$work/consumer/tests"
+mkdir -p "$work/consumer/docs" "$work/consumer/.ai/qualityprobe"
 cp -R docs/specs "$work/consumer/docs/"
-cp -R tests/qualityprobe "$work/consumer/tests/"
+cp -R tests/qualityprobe "$work/consumer/.ai/qualityprobe/tests"
 cd "$work/consumer"
 
-"$probe" specs export docs/specs --output .ai/specs.tsv
-"$probe" specs check docs/specs .ai/specs.tsv
-"$probe" verify --design docs/specs > live.txt
-"$probe" coverage --design docs/specs > replay.txt
-cmp live.txt replay.txt
-head -n 2 live.txt
+"$probe" specs export docs/specs --output .ai/qualityprobe/specs.tsv
+"$probe" specs check docs/specs .ai/qualityprobe/specs.tsv
+"$probe" verify --design docs/specs > .ai/qualityprobe/live.txt
+"$probe" coverage --design docs/specs > .ai/qualityprobe/replay.txt
+cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
+head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 12 条已确认规格，预期为 `Coverage: 12/12`、`Reach: 12/12`。其中一项验收会故意改坏退款实现，再用记录的缩减输入重现错误，检验工具是否真的能报告失败。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 15 条已确认规格，预期为 `Coverage: 15/15`、`Reach: 15/15`。其中一项验收会故意改坏退款实现，再用记录的缩减输入重现错误，检验工具是否真的能报告失败。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
 
@@ -74,5 +74,5 @@ tar -xzf "qualityprobe-cli-acceptance-$tag.tar.gz" -C evidence
 probe="$dist/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 cd evidence
 "$probe" coverage --design docs/specs > replay.txt
-cmp .ai/report.txt replay.txt
+cmp .ai/report.txt replay.txt  # v0.6.0 的归档路径，当前源码生成 .ai/qualityprobe/report.txt
 ```

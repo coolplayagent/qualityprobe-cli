@@ -29,5 +29,8 @@ pub fn assess(specs: Vec<Specification>, evidence: Vec<Evidence>) -> Result<Repo
             .assertions
             .insert((record.assertion, record.outcome));
     }
-    Ok(Report { entries })
+    Ok(Report {
+        entries,
+        binding: None,
+    })
 }

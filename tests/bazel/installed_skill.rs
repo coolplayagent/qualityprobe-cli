@@ -36,7 +36,7 @@ fn install(name: &str) -> PathBuf {
     fs::copy(fixture.join("native.xml"), project.join("native.xml")).unwrap();
     cli(
         &project,
-        &["specs", "export", ".", "--output", ".ai/specs.tsv"],
+        &["specs", "export", ".", "--output", ".ai/qualityprobe/specs.tsv"],
         0,
     );
     project
@@ -128,9 +128,9 @@ fn legacy_coverage_handles_complete_failed_empty_and_invalid_runs() {
 #[test]
 fn design_export_and_check_detect_drift_and_omitted_documents() {
     let project = install("design");
-    let specs = project.join(".ai/specs.tsv");
+    let specs = project.join(".ai/qualityprobe/specs.tsv");
     let original = fs::read_to_string(&specs).unwrap();
-    let args = ["specs", "check", ".", ".ai/specs.tsv"];
+    let args = ["specs", "check", ".", ".ai/qualityprobe/specs.tsv"];
     let generated = cli(&project, &["specs", "export", "."], 0);
     assert_eq!(generated.stdout, original.as_bytes());
     cli(&project, &args, 0);
@@ -169,7 +169,7 @@ fn incomplete_or_stale_import_preserves_previous_run() {
         "fixture-v1",
     ];
     cli(&project, &import, 1);
-    let pointer = fs::read_to_string(project.join(".ai/evidence.tsv")).unwrap();
+    let pointer = fs::read_to_string(project.join(".ai/qualityprobe/evidence.tsv")).unwrap();
     let xml = fs::read_to_string(project.join("native.xml")).unwrap();
     for (from, to) in [
         ("fixture-v1", "old-build"),
@@ -179,11 +179,11 @@ fn incomplete_or_stale_import_preserves_previous_run() {
         fs::write(project.join("native.xml"), xml.replace(from, to)).unwrap();
         cli(&project, &import, 2);
         assert_eq!(
-            fs::read_to_string(project.join(".ai/evidence.tsv")).unwrap(),
+            fs::read_to_string(project.join(".ai/qualityprobe/evidence.tsv")).unwrap(),
             pointer
         );
     }
     let run = pointer.lines().nth(1).unwrap().split_once('\t').unwrap().0;
-    fs::write(project.join(".ai").join(run).join("native-0.xml"), "").unwrap();
+    fs::write(project.join(".ai/qualityprobe").join(run).join("native-0.xml"), "").unwrap();
     cli(&project, &["coverage", "--design", "."], 2);
 }

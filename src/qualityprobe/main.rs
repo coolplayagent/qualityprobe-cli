@@ -1,7 +1,7 @@
 use coverage::application::assess;
-use coverage::domain::{Report, Status};
-use coverage::infrastructure::{read_evidence, read_specs, write_atomic};
-use coverage::{audit, design};
+use coverage::domain::{Binding, Report, Status};
+use coverage::infrastructure::{read_evidence, read_specs, write_atomic, WORKSPACE};
+use coverage::{audit, challenge, design};
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,8 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 qualityprobe-cli specs export DESIGN [--output FILE]
 qualityprobe-cli specs check DESIGN SPECS.tsv
-qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID]
+qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID] [--binding single|shared]
+qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET
 qualityprobe-cli coverage --design DESIGN
 qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN]
 Exit 0: complete, 1: missing or failing tests, 2: invalid input or command error.";
@@ -21,6 +22,9 @@ fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) ->
     match source {
         Some(path) => writeln!(out, "Design: {}", path.display())?,
         None => writeln!(out, "Input: legacy TSV (self-reported evidence)")?,
+    }
+    if let Some(binding) = report.binding {
+        writeln!(out, "Binding: {}", binding.name())?;
     }
     for entry in &report.entries {
         let status = if entry.pending() {
@@ -57,6 +61,7 @@ struct Options<'a> {
     tests: Option<&'a Path>,
     native: Vec<PathBuf>,
     revision: Option<&'a str>,
+    binding: Option<Binding>,
 }
 
 fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
@@ -74,6 +79,9 @@ fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
                 opts.tests = Some(Path::new(value))
             }
             Some("--junit") if verify => opts.native.push(PathBuf::from(value)),
+            Some("--binding") if verify && opts.binding.is_none() => {
+                opts.binding = Some(Binding::parse(value.to_str().unwrap_or(""))?);
+            }
             Some("--revision") if verify && opts.revision.is_none() => {
                 opts.revision = Some(value.to_str().ok_or("revision must be UTF-8")?)
             }
@@ -104,30 +112,87 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
+        [cmd, id, design, test, before, after] if cmd == "challenge" => {
+            let id = id.to_str().ok_or("specification ID must be UTF-8")?;
+            let pair = challenge::run(
+                design::load(Path::new(design))?,
+                id,
+                Path::new(test),
+                Path::new(before),
+                Path::new(after),
+            )?;
+            let distinguished = pair.distinguished();
+            writeln!(
+                out,
+                "{}\t{id}",
+                if distinguished {
+                    "DISTINGUISHED"
+                } else {
+                    "NOT_DISTINGUISHED"
+                }
+            )
+            .map_err(|e| e.to_string())?;
+            for (phase, entry) in [("before", &pair.before), ("after", &pair.after)] {
+                writeln!(
+                    out,
+                    "{phase}\t{:?}\t{}",
+                    entry.status(),
+                    pair.directory.join(phase).display()
+                )
+                .map_err(|e| e.to_string())?;
+                for (case, outcome) in &entry.assertions {
+                    writeln!(out, "  {}\t{case}", outcome.name()).map_err(|e| e.to_string())?;
+                }
+            }
+            Ok(u8::from(!distinguished))
+        }
         [cmd, args @ ..] if cmd == "verify" || cmd == "coverage" => {
             let verify = cmd == "verify";
+            let work = Path::new(WORKSPACE);
             let (spec_path, evidence_path, flags) = match args {
                 [specs, evidence, rest @ ..]
                     if !verify && !specs.to_string_lossy().starts_with("--") =>
                 {
                     (PathBuf::from(specs), PathBuf::from(evidence), rest)
                 }
-                _ => (
-                    PathBuf::from(".ai/specs.tsv"),
-                    PathBuf::from(".ai/evidence.tsv"),
-                    args,
-                ),
+                _ => {
+                    // Read an old workspace as a pair. Never mix its pointer with a new baseline.
+                    let root = if !verify
+                        && !work.join("specs.tsv").exists()
+                        && !work.join("evidence.tsv").exists()
+                        && Path::new(".ai/evidence.tsv").is_file()
+                    {
+                        Path::new(".ai")
+                    } else {
+                        work
+                    };
+                    (root.join("specs.tsv"), root.join("evidence.tsv"), args)
+                }
             };
             let opts = options(flags, verify)?;
-            if (verify || spec_path == Path::new(".ai/specs.tsv")) && opts.design.is_none() {
+            if (verify
+                || spec_path == work.join("specs.tsv")
+                || spec_path == Path::new(".ai/specs.tsv"))
+                && opts.design.is_none()
+            {
                 return Err("--design is required in project mode".into());
             }
             let specs = read_specs(&spec_path, opts.design)?;
             let traced = specs.first().is_some_and(|s| s.source.is_some());
             let report = if verify {
-                let default = Path::new("tests/qualityprobe");
-                let tests = opts.tests.or_else(|| default.exists().then_some(default));
-                audit::verify(specs, tests, &opts.native, opts.revision)?
+                let default = work.join("tests");
+                let tests = opts.tests.or_else(|| {
+                    [default.as_path(), Path::new("tests/qualityprobe")]
+                        .into_iter()
+                        .find(|p| p.exists())
+                });
+                audit::verify(
+                    specs,
+                    tests,
+                    &opts.native,
+                    opts.revision,
+                    opts.binding.unwrap_or_default(),
+                )?
             } else if traced {
                 audit::review(specs, &evidence_path)?
             } else {

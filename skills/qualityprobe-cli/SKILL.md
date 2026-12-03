@@ -1,9 +1,9 @@
 ---
 name: qualityprobe-cli
-description: 在消费项目中定位功能设计、从需求表生成功能清单，通过 Python 属性测试或原生 JUnit 证据验收真实实现，报告已确认规格的通过率、触达率、失败和缺失。
+description: Agent 在设计阶段和开发阶段都必须使用本 skill。设计时从原文提取可验收行为和待裁决项，开发时以 pytest 或 JUnit 逐条验收实现，也可用修复前后版本检验断言。
 metadata:
   short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
-  version: "0.6.0"
+  version: "0.7.0"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -15,6 +15,13 @@ metadata:
 ---
 
 # Qualityprobe CLI
+
+| 使用时机 | Agent 的工作与交付 |
+|---|---|
+| 设计阶段（新设计或修订） | 定位原文，按业务结果拆分编号，用区分两种解释的例子提出待决问题，导出并核对已确认的基线。 |
+| 开发阶段（实现、修复或重构） | 先读本次受影响的编号和预期，用真实入口执行具名断言，复核同一批结果，报告失败、缺失及证据路径。 |
+
+本 skill 的产物统一放在消费项目根目录的 `.ai/qualityprobe/`。设计原文、已有测试和原生报告作为输入。新整理的需求表放在 `design/` 下，按原文章节标明来源文件、版本或 FE 编号。新验收测试放在 `tests/`，历史缺陷实验放在 `challenges/`，这些子目录均相对于 `.ai/qualityprobe/`。
 
 每条验收规格写成可以从外部观察的业务结果，让需求方可以据此判断实现。把独立的预期分开编号。若自然语言有两种合理解释，先给一个能区分它们的例子，等待需求方确认。
 
@@ -30,9 +37,9 @@ metadata:
 
 ## 从设计到断言
 
-在设计文档对应章节放置需求表，字段为「编号、模块、功能描述」。将 `<!-- qualityprobe:requirements -->` 单独写在表格前一段。目录模式递归读取所有 `*.spec.md`，也可指定单个 Markdown 文件。需求表中的编号在设计基线内保持唯一。
+原文已有已确认需求表时直接读取。需要提取、补表或修改候选时，在 `.ai/qualityprobe/design/` 中维护派生的 `*.spec.md`，保留原文章节和定位。字段为「编号、模块、功能描述」。将 `<!-- qualityprobe:requirements -->` 单独写在表格前一段。目录模式递归读取所有 `*.spec.md`，也可指定单个 Markdown 文件。需求表中的编号在设计基线内保持唯一。
 
-从已确认的设计生成 `specs.tsv`。先复核原文中的前置条件、边界和异常是否已进入需求表。CLI 逐字段校对表内条目；自然语言约束的完备性由需求评审确认。修改原始设计后再生成清单。
+从选定的需求表导出 `specs.tsv`，其中同时保留正式条目和候选条目。仅已确认的规格进入验收分母。先复核原文中的前置条件、边界和异常是否已进入表格。CLI 逐字段校对表内条目，自然语言约束的完备性由需求评审确认。原文或裁决发生变化时，同步派生表并重新导出。
 
 | 方法 | 选择与写法 |
 |---|---|
@@ -42,7 +49,7 @@ metadata:
 
 编写生成器、选择独立预期或复核跨模块边界时，参见[测试设计与反例示例](references/test-design.md)。
 
-[功能验收 agent](agents/functional-acceptance.md) 从设计原文推导断言，用 Python 调用消费项目真实的 CLI、服务或公开接口。在 `tests/qualityprobe/` 下的 pytest 测试上写 `@pytest.mark.spec("规格编号")`。可在同一标记中列出多个规格编号，前提是断言分别验证了每一条。若调用入口依赖项目语言内部接口，可复用原生测试的 [JUnit 报告](references/native-junit.md)。复核者检查每个断言能识别的具体错误实现。
+[功能验收 agent](agents/functional-acceptance.md) 从设计原文推导断言，通过真实 CLI、服务或公开接口观察结果。在 `.ai/qualityprobe/tests/` 下为每个具名 pytest 用例绑定一个 `@pytest.mark.spec("规格编号")`。一条规格可以有多个用例。多条规格共用准备步骤时，拆成独立用例或使用按参数分别标记的 `pytest.param`。原生测试按同样粒度提供 [JUnit 报告](references/native-junit.md)。有修复前后的实现时，按[历史缺陷盲测](references/historical-defects.md)验证断言能否区分它们。
 
 ## 在消费项目中验收
 
@@ -66,17 +73,17 @@ $probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe
 如果 skill 安装在其他位置，将上述路径的前缀改为实际安装目录。
 
 ```sh
-"$probe" specs export "$design" --output .ai/specs.tsv
-"$probe" specs check "$design" .ai/specs.tsv
+"$probe" specs export "$design" --output .ai/qualityprobe/specs.tsv
+"$probe" specs check "$design" .ai/qualityprobe/specs.tsv
 ```
 
-使用 Python 验收的环境需安装 pytest，属性测试另需 Hypothesis。通过 `QUALITYPROBE_PYTHON` 可指定虚拟环境的解释器。默认发现目录为 `tests/qualityprobe/`，可用 `--tests 路径` 指定其他目录或文件。
+使用 Python 验收的环境需安装 pytest，属性测试另需 Hypothesis。通过 `QUALITYPROBE_PYTHON` 可指定虚拟环境的解释器。默认发现目录为 `.ai/qualityprobe/tests/`，可用 `--tests 路径` 指定其他目录或文件。
 
 ```sh
 "$probe" verify --design "$design"
 "$probe" coverage --design "$design"
 ```
 
-从消费项目根目录运行。仅导入原生报告的项目可直接用预编译 CLI。每批验收将规格快照、pytest 日志、原始报告和校验和保存在 `.ai/runs/`。最新完整批次由 `.ai/evidence.tsv` 指向，复核只需 CLI 和归档。
+从消费项目根目录运行。仅导入原生报告的项目可直接用预编译 CLI。每批验收将规格快照、pytest 日志、原始报告和校验和保存在 `.ai/qualityprobe/runs/`。最新完整批次由 `.ai/qualityprobe/evidence.tsv` 指向，复核只需 CLI 和归档。
 
 `Coverage` 统计所有关联断言通过的规格，`Reach` 统计实际得到业务断言通过或失败结论的规格。两者的分母都是已确认规格。报告逐项给出 PASS、FAIL、MISSING 或 PENDING、章节和用例。未确认或含待定值的条目另列。全部已确认项通过返回 0，部分失败、缺失或尚无已确认规格返回 1，输入和运行工具错误返回 2。

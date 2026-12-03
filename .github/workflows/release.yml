@@ -70,7 +70,7 @@ jobs:
           $probe = "$dir/$env:BINARY"
           Copy-Item "$bin/src/qualityprobe/$env:BINARY" $probe
           $fixture = "tests/fixtures/coverage"
-          & $probe specs export $fixture --output .ai/specs.tsv
+          & $probe specs export $fixture --output .ai/qualityprobe/specs.tsv
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $probe specs check $fixture "$fixture/specs.tsv"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -152,17 +152,17 @@ jobs:
           check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
           probe="$skill/assets/linux-x86_64/qualityprobe-cli"
-          "$probe" specs export docs/specs --output .ai/specs.tsv
+          "$probe" specs export docs/specs --output .ai/qualityprobe/specs.tsv
           export QUALITYPROBE_CLI="$probe"
           export QUALITYPROBE_PYTHON="$(command -v python)"
-          "$probe" verify --design docs/specs > "$RUNNER_TEMP/live-report"
-          "$probe" coverage --design docs/specs > .ai/report.txt
-          cmp "$RUNNER_TEMP/live-report" .ai/report.txt
-          tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" .ai docs/specs
+          "$probe" verify --design docs/specs --tests tests/qualityprobe > "$RUNNER_TEMP/live-report"
+          "$probe" coverage --design docs/specs > .ai/qualityprobe/report.txt
+          cmp "$RUNNER_TEMP/live-report" .ai/qualityprobe/report.txt
+          tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/qualityprobe/specs.tsv .ai/qualityprobe/evidence.tsv .ai/qualityprobe/runs .ai/qualityprobe/report.txt docs/specs
           (cd "$RUNNER_TEMP/release" && sha256sum *.tar.gz > SHA256SUMS)
           mkdir -p "$RUNNER_TEMP/pages"
           sed -e "s|@TAG@|$tag|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" site/index.html > "$RUNNER_TEMP/pages/index.html"
-          cp .ai/report.txt "$RUNNER_TEMP/pages/report.txt"
+          cp .ai/qualityprobe/report.txt "$RUNNER_TEMP/pages/report.txt"
       - name: Publish versioned release
         if: github.ref_type == 'tag'
         env:
@@ -177,7 +177,7 @@ jobs:
             gh release download "$tag" -D "$prior" -p SHA256SUMS \
               -p "qualityprobe-cli-$tag.tar.gz" -p "qualityprobe-cli-acceptance-$tag.tar.gz"
             (cd "$prior" && sha256sum -c SHA256SUMS)
-            tar -xOzf "$prior/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/report.txt > "$RUNNER_TEMP/pages/report.txt"
+            tar -xOzf "$prior/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/qualityprobe/report.txt > "$RUNNER_TEMP/pages/report.txt"
           else
             gh release create "$tag" --verify-tag --title "qualityprobe-cli $tag" --generate-notes "$RUNNER_TEMP/release/"*
           fi

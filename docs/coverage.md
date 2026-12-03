@@ -1,19 +1,19 @@
 # 规格、覆盖率与证据
 
-一条规格可以绑定多个用例，一个用例也可以验证多个编号。报告回答的是「设计里的哪些行为在这次验收中得到验证」。先确定设计基线，再查看实际执行了哪些断言。[完整示例](quickstart.md)
+一条规格可以绑定多个用例。默认每个具名用例的运行结果只归属于一个规格编号。一个结果绑定多个不同编号时，pytest 收集或 JUnit 导入返回 2 并指出用例。共享准备步骤可提取为 fixture 或按参数分别标记。迁移旧测试时 `verify --binding shared` 可沿用原口径。复核按批次归档中的绑定模式计分，旧归档按原方式解释。[完整示例](quickstart.md)
 
 ## 1. 确定分母
 
-在设计原文的相关标题下放置三列需求表。标记 `<!-- qualityprobe:requirements -->` 单独成段，下一段紧跟表格。表头为「编号、模块、功能描述」或「ID、Module、Description」。编号在整个基线内唯一。把可以分别失败的行为拆开，例如「允许分批退款」和「累计金额有上限」各占一行。[项目自己的需求表](specs/qualityprobe.spec.md)
+已有确认需求表时直接读取。派生需求表放入 `.ai/qualityprobe/design/`，保留原文路径、版本和章节。标记 `<!-- qualityprobe:requirements -->` 单独成段，下一段紧跟表格。表头为「编号、模块、功能描述」或「ID、Module、Description」。编号在整个基线内唯一。把可以分别失败的行为拆开，例如「允许分批退款」和「累计金额有上限」各占一行。[项目自己的需求表](specs/qualityprobe.spec.md)
 
 从消费项目根目录执行。这里及下文的 `$probe` 是本机 CLI 的绝对路径。
 
 ```sh
-"$probe" specs export docs/specs --output .ai/specs.tsv
-"$probe" specs check docs/specs .ai/specs.tsv
+"$probe" specs export docs/specs --output .ai/qualityprobe/specs.tsv
+"$probe" specs check docs/specs .ai/qualityprobe/specs.tsv
 ```
 
-传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
+传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/qualityprobe/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
 
 编号以 `-Q` 结尾或描述含 `【待定` 的条目在报告中显示为 `PENDING`，单列在分母之外。已确认却没有可调用入口的规格仍在分母里。
 
@@ -24,11 +24,11 @@
 | Python 固定示例或 Hypothesis 属性测试 | 在 pytest 测试上写 `@pytest.mark.spec("编号")`，在用例中对真实产品结果写显式 `assert` | 收集具名用例，记录业务断言、跳过及执行异常。只有准备动作的空用例会留下缺失项。 |
 | 原生测试报告 | 在具名 JUnit testcase 的属性中提供 `spec_id`，在 suite 提供被测版本和执行前收集的用例数 | 逐条读结果，核对版本和收集数量。原生框架及 CI 负责保证实际执行的版本、范围和断言有效。[原生报告示例](../skills/qualityprobe-cli/references/native-junit.md) |
 
-`verify --design docs/specs` 默认发现 `tests/qualityprobe/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。
+`verify --design docs/specs` 默认发现 `.ai/qualityprobe/tests/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。
 
 ## 3. 解读报告
 
-两个指标的分母都是已确认规格总数。**Coverage** 的分子是至少有一个关联断言且所有关联断言通过的规格数。**Reach** 的分子是至少有一个业务断言得到通过或失败结论的规格数。共享用例、重复记录和属性测试生成的样本都按规格编号计数。
+两个指标的分母都是已确认规格总数。**Coverage** 的分子是至少有一个关联断言且所有关联断言通过的规格数。**Reach** 的分子是至少有一个业务断言得到通过或失败结论的规格数。重复记录和属性测试的多个样本都按规格编号计数。
 
 | 一条规格的执行结果 | 状态 | 计入 Coverage | 计入 Reach |
 |---|---|---|---|
@@ -42,13 +42,13 @@
 
 ## 4. 复核同一次运行
 
-`verify` 发布一次完整结果后，`.ai/evidence.tsv` 指向批次目录及 `sources.tsv` 的 SHA-256。批次内有规格快照、版本标识、原始报告及文件摘要。运行了 Python 验收时还有 `pytest.xml` 和 `pytest.log`。未显式指定版本的 Python 现场运行以批次名标识。
+`verify` 发布一次完整结果后，`.ai/qualityprobe/evidence.tsv` 指向批次目录及 `sources.tsv` 的 SHA-256。批次内有规格快照、版本标识、原始报告及文件摘要。运行了 Python 验收时还有 `pytest.xml` 和 `pytest.log`。未显式指定版本的 Python 现场运行以批次名标识。
 
 ```sh
 "$probe" coverage --design docs/specs
 ```
 
-要把本次验收交给同事，提供同版本 CLI、设计原文和保留相对路径的 `.ai/`。复核历史批次时，可指定该批次的清单和索引，例如在已还原对应设计的目录中，将 `run` 设为实际的 `.ai/runs/run-…` 路径后执行下面的命令。
+要把本次验收交给同事，提供同版本 CLI、设计原文和保留相对路径的 `.ai/qualityprobe/`。复核历史批次时，可指定该批次的清单和索引，例如在已还原对应设计的目录中，将 `run` 设为实际的 `.ai/qualityprobe/runs/run-…` 路径后执行下面的命令。
 
 ```sh
 "$probe" coverage "$run/specs.tsv" "$run/evidence.tsv" --design docs/specs
@@ -61,5 +61,7 @@
 | 2 | 输入、工具或归档校验出错 | 读标准错误。常见原因是设计与清单不同步、原生报告版本不匹配、Python 收集失败或归档文件被改动。 |
 
 退出码 1 也可以产生完整证据。采集或输入出错时，顶层索引仍指向上一次完整运行。校验和用于发现归档漂移，证据来源由产出方和版本化发布记录确认。
+
+新工作区还没有规格清单和证据索引时，`coverage --design DESIGN` 可只读复核旧的 `.ai/specs.tsv` 与 `.ai/evidence.tsv`。两种布局共存时可显式传入旧批次的清单、索引及对应设计。开始新验收时导出到 `.ai/qualityprobe/specs.tsv`，当新测试目录尚未建立时，`verify` 仍可读取原有 `tests/qualityprobe/`。显式 `--tests` 优先于默认选择。新生成的测试和两种输入的运行产物均放在 `.ai/qualityprobe/`。
 
 旧版两列无表头规格与三列自报证据仍可用 `coverage SPECS.tsv EVIDENCE.tsv` 汇总，报告会标出其来源。复核旧版 Bazel 归档时使用同版本 CLI。迁移到当前流程时从原始设计重新导出清单，给用例标注规格编号，再做一次现场验收。

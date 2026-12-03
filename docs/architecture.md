@@ -17,7 +17,7 @@ qualityprobe-cli 有两个入口。开发者可以直接运行预编译 CLI，�
 ```mermaid
 flowchart LR
     D["设计 Markdown"] --> E["specs export"]
-    E --> S[".ai/specs.tsv"]
+    E --> S[".ai/qualityprobe/specs.tsv"]
     S --> V["verify"]
     P["带编号的 pytest 用例"] --> V
     J["原生 JUnit XML"] --> V
@@ -32,7 +32,9 @@ flowchart LR
 2. **收集证据。** 预编译 CLI 内嵌 pytest 采集器，调用消费项目选定的解释器。原生报告也可以单独导入。两种来源最终都关联到「规格编号、具名用例、实际结果」。Rust 和 Bazel 用于开发及打包 qualityprobe-cli，消费项目可沿用自己的技术栈。[pytest 采集器](../src/qualityprobe/coverage/pytest_runner.py) · [JUnit 导入](../src/qualityprobe/coverage/junit.rs)
 3. **归档与判定。** CLI 在新批次目录中保存规格快照与来源文件，复核成功后原子替换顶层证据索引。历史批次各自保留。`coverage` 重新校验归档并按同一规则生成报告，离线复核时无需执行被测代码。[运行归档](../src/qualityprobe/coverage/audit.rs) · [逐项状态](../src/qualityprobe/coverage/domain.rs)
 
-测试与规格在用例上直接关联。一个属性测试即使生成数百个样本，也只影响其绑定的规格。计数、状态和退出码的完整定义见[报告口径](coverage.md)。
+默认每个具名用例关联一个规格。历史缺陷实验使用 `challenge`，为同一份冻结测试传入两个目标文件，把两侧归档保存在 `.ai/qualityprobe/challenges/`。正常验收只发布到 `.ai/qualityprobe/runs/`。[历史缺陷对照方法](../skills/qualityprobe-cli/references/historical-defects.md)
+
+一个属性测试即使生成数百个样本，也只影响其绑定的规格。计数、状态和退出码的完整定义见[报告口径](coverage.md)。
 
 ## 源码与发布包
 
