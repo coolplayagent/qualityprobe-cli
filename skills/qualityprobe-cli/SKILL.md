@@ -3,7 +3,7 @@ name: qualityprobe-cli
 description: Agent 在设计阶段和开发阶段都必须使用本 skill。设计时从原文提取可验收行为和待裁决项，开发时以 pytest 或 JUnit 逐条验收实现，也可用修复前后版本检验断言。
 metadata:
   short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
-  version: "0.7.0"
+  version: "0.8.0"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -71,6 +71,8 @@ $probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe
 ```
 
 如果 skill 安装在其他位置，将上述路径的前缀改为实际安装目录。
+
+需要判断本机 CLI 是否支持某一步时，运行 `"$probe" --version` 和 `"$probe" capabilities --format json`。两项查询均可离线执行。根据 JSON 的 `schema_version` 解析 `capabilities` 数组，例如 `verify.junit.v1` 表示可导入原生报告，`challenge.v1` 表示可做历史缺陷对照。
 
 ```sh
 "$probe" specs export "$design" --output .ai/qualityprobe/specs.tsv

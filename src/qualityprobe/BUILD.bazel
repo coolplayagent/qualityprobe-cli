@@ -2,8 +2,9 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 
 rust_binary(
     name = "qualityprobe-cli",
-    srcs = ["main.rs"],
+    srcs = ["main.rs", "runtime.rs"],
     edition = "2021",
+    version = module_version(),
     visibility = ["//visibility:public"],
-    deps = ["//src/qualityprobe/coverage"],
+    deps = ["//src/qualityprobe/coverage", "@crates//:serde_json"],
 )
