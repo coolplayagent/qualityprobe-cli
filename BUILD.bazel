@@ -6,7 +6,7 @@ exports_files(["Cargo.toml", "Cargo.lock", "LICENSE"])
 
 pkg_files(
     name = "skill_contents",
-    srcs = glob(["skills/qualityprobe-cli/**"], exclude = ["skills/qualityprobe-cli/bin/**"]),
+    srcs = glob(["skills/qualityprobe-cli/**"], exclude = ["skills/qualityprobe-cli/bin/**", "**/__pycache__/**"]),
     strip_prefix = strip_prefix.from_root("skills/qualityprobe-cli"),
 )
 
@@ -28,7 +28,7 @@ pkg_tar(
     name = "skill_archive",
     srcs = [":release_assets", ":skill_contents", "LICENSE"],
     extension = "tar.gz",
-    out = "qualityprobe-cli-v0.8.0.tar.gz",
+    out = "qualityprobe-cli-v0.9.0.tar.gz",
     package_dir = "qualityprobe-cli",
     tags = ["manual"],
 )

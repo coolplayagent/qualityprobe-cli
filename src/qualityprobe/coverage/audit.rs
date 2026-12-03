@@ -2,7 +2,7 @@
 use crate::application::assess;
 use crate::design;
 use crate::domain::{Binding, Report, Specification};
-use crate::infrastructure::{contents, rows, write_atomic, WORKSPACE};
+use crate::infrastructure::{contents, rows, write_atomic};
 use crate::junit;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -32,6 +32,7 @@ fn record(
 fn run_python(
     tests: &Path,
     dir: &Path,
+    artifacts: &Path,
     revision: &str,
     target: Option<&Path>,
 ) -> Result<(), String> {
@@ -63,10 +64,7 @@ fn run_python(
         .arg(revision)
         .env(
             "HYPOTHESIS_STORAGE_DIRECTORY",
-            std::env::current_dir()
-                .map_err(|e| e.to_string())?
-                .join(WORKSPACE)
-                .join("cache/hypothesis"),
+            std::path::absolute(artifacts.join("cache/hypothesis")).map_err(|e| e.to_string())?,
         )
         .env_remove("PYTEST_ADDOPTS")
         .env("PYTHONDONTWRITEBYTECODE", "1")
@@ -85,6 +83,7 @@ fn run_python(
 }
 
 pub fn verify(
+    artifacts: &Path,
     specs: Vec<Specification>,
     tests: Option<&Path>,
     native: &[PathBuf],
@@ -96,8 +95,7 @@ pub fn verify(
             "--junit requires --revision with the build ID of the implementation under test".into(),
         );
     }
-    let project = Path::new(WORKSPACE);
-    let runs = project.join("runs");
+    let runs = artifacts.join("runs");
     fs::create_dir_all(&runs).map_err(|e| e.to_string())?;
     let temp = tempfile::Builder::new()
         .prefix("run-")
@@ -107,6 +105,7 @@ pub fn verify(
     let run = dir.file_name().unwrap().to_str().unwrap();
     let revision = revision.unwrap_or(run);
     let inputs = RunInputs {
+        artifacts,
         tests,
         native,
         revision,
@@ -116,11 +115,12 @@ pub fn verify(
     let (report, seal) = capture(specs, dir, &inputs)?;
     let index = format!("{INDEX}\nruns/{run}\t{seal}\n");
     let _archived = temp.keep();
-    write_atomic(&project.join("evidence.tsv"), &index)?;
+    write_atomic(&artifacts.join("evidence.tsv"), &index)?;
     Ok(report)
 }
 
 pub(crate) struct RunInputs<'a> {
+    pub artifacts: &'a Path,
     pub tests: Option<&'a Path>,
     pub native: &'a [PathBuf],
     pub revision: &'a str,
@@ -161,7 +161,7 @@ pub(crate) fn capture(
             let frozen = fs::read(path).map_err(|e| e.to_string())?;
             record(dir, "witness-test.py", &frozen, &mut files)?;
         }
-        run_python(path, dir, revision, inputs.target)?;
+        run_python(path, dir, inputs.artifacts, revision, inputs.target)?;
         for name in ["pytest.xml", "pytest.log"] {
             let bytes = fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"))?;
             files.insert(name.into(), digest(&bytes));

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- cargo-nextest 0.9.152; timing and failure output trimmed. -->
+<testsuites name="nextest-run" tests="2" skipped="0" failures="1" errors="0">
+  <testsuite name="receipt" tests="2" skipped="0" errors="0" failures="1">
+    <testcase name="receipt::accepts_zero" classname="receipt" />
+    <testcase name="receipt::rejects_negative" classname="receipt">
+      <failure type="test failure with exit code 101">assertion `left == right` failed</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

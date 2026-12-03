@@ -3,7 +3,7 @@ name: qualityprobe-cli
 description: Agent 在设计阶段和开发阶段都必须使用本 skill。设计时从原文提取可验收行为和待裁决项，开发时以 pytest 或 JUnit 逐条验收实现，也可用修复前后版本检验断言。
 metadata:
   short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
-  version: "0.8.0"
+  version: "0.9.0"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -29,6 +29,8 @@ metadata:
 
 需要查找设计原文时，主 agent 给出消费项目根目录和目标功能（功能名、需求编号或一句行为描述）。功能在云捷（CloudDevOps）上有 FE 编号时一并传入：消费项目属于云捷管理的服务时，设计往往不在仓库里，指引会用 cdo 从设计桌面读取。如果工具支持独立会话，就在空白会话中使用[设计 spec 定位指引](agents/design-spec-locator.md)，只传这份指引、项目根目录和目标功能。无法创建空白会话时，主 agent 直接按同一指引只读查找，以项目文档核实每个匹配项。
 
+云捷 FE 交接完整 Wiki 和九章覆盖表。标出各章的实质行为、模板占位及明确声明不涉及的依据，并按原文章节组织需求表。[全文提取示例](references/fe-wiki-review.md)
+
 将命中的路径、章节和依据一起交给后续分析。若候选指向不同功能，主 agent 根据区分点向用户提一个问题。查无匹配时，向用户说明已查范围和关键词。
 
 ## 需求表尚未建立时
@@ -49,7 +51,7 @@ metadata:
 
 编写生成器、选择独立预期或复核跨模块边界时，参见[测试设计与反例示例](references/test-design.md)。
 
-[功能验收 agent](agents/functional-acceptance.md) 从设计原文推导断言，通过真实 CLI、服务或公开接口观察结果。在 `.ai/qualityprobe/tests/` 下为每个具名 pytest 用例绑定一个 `@pytest.mark.spec("规格编号")`。一条规格可以有多个用例。多条规格共用准备步骤时，拆成独立用例或使用按参数分别标记的 `pytest.param`。原生测试按同样粒度提供 [JUnit 报告](references/native-junit.md)。有修复前后的实现时，按[历史缺陷盲测](references/historical-defects.md)验证断言能否区分它们。
+[功能验收 agent](agents/functional-acceptance.md) 从设计原文推导断言，通过真实 CLI、服务或公开接口观察结果。在 `.ai/qualityprobe/tests/` 下为每个具名 pytest 用例绑定一个 `@pytest.mark.spec("规格编号")`。一条规格可以有多个用例。多条规格共用准备步骤时，拆成独立用例或使用按参数分别标记的 `pytest.param`。原生测试可提供 [JUnit 报告](references/native-junit.md)。一个原生 testcase 同时断言多条规格时，为各编号重复写入 `spec_id` 并以 `verify --binding shared` 导入。Go 项目可用随包的 [Go / GoConvey 转换配方](references/go-test.md)。Java、C++ GoogleTest、Rust 和 Node.js 项目使用[原生框架接入配方](references/native-frameworks.md)。有修复前后的实现时，按[历史缺陷盲测](references/historical-defects.md)验证断言能否区分它们。
 
 ## 在消费项目中验收
 
@@ -77,6 +79,17 @@ $probe = "$HOME/.codex/skills/qualityprobe-cli/assets/windows-$arch/qualityprobe
 ```sh
 "$probe" specs export "$design" --output .ai/qualityprobe/specs.tsv
 "$probe" specs check "$design" .ai/qualityprobe/specs.tsv
+```
+
+在同一项目验收多个 FE 时，将 `artifacts` 设为 `.ai/qualityprobe/<FE>`，派生设计和测试分别放入其 `design/`、`tests/`。清单导出到该目录，验收及复核使用同一个目录。
+
+```sh
+artifacts=".ai/qualityprobe/$fe"
+design="$artifacts/design"
+"$probe" specs export "$design" --output "$artifacts/specs.tsv"
+"$probe" specs check "$design" "$artifacts/specs.tsv"
+"$probe" verify --design "$design" --artifacts "$artifacts"
+"$probe" coverage --design "$design" --artifacts "$artifacts"
 ```
 
 使用 Python 验收的环境需安装 pytest，属性测试另需 Hypothesis。通过 `QUALITYPROBE_PYTHON` 可指定虚拟环境的解释器。默认发现目录为 `.ai/qualityprobe/tests/`，可用 `--tests 路径` 指定其他目录或文件。

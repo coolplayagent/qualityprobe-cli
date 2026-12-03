@@ -1,7 +1,6 @@
 //! Run one frozen acceptance test against two locally supplied implementations.
 use crate::audit::{capture, digest, RunInputs};
 use crate::domain::{Binding, Entry, Outcome, Specification, Status};
-use crate::infrastructure::WORKSPACE;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -37,6 +36,7 @@ fn fingerprint(path: &Path) -> Result<String, String> {
 }
 
 pub fn run(
+    artifacts: &Path,
     specs: Vec<Specification>,
     id: &str,
     test: &Path,
@@ -63,7 +63,7 @@ pub fn run(
     }
     let source = fs::read(test).map_err(|e| format!("{}: {e}", test.display()))?;
     let test_digest = digest(&source);
-    let parent = Path::new(WORKSPACE).join("challenges");
+    let parent = artifacts.join("challenges");
     fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
     let experiment = tempfile::Builder::new()
         .prefix("challenge-")
@@ -75,6 +75,7 @@ pub fn run(
         let dir = experiment.path().join(phase);
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
         let inputs = RunInputs {
+            artifacts,
             tests: Some(&frozen),
             native: &[],
             revision,

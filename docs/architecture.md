@@ -7,7 +7,7 @@ qualityprobe-cli 有两个入口。开发者可以直接运行预编译 CLI，�
 | 任务 | 输入 | 交给下一步的结果 |
 |---|---|---|
 | [设计定位](../skills/qualityprobe-cli/agents/design-spec-locator.md) | 消费项目根目录、功能名、需求编号或行为描述 | 设计文档的项目相对路径、章节和匹配依据。有多个同名候选时交由主 agent 澄清。 |
-| [设计约束审查](../skills/qualityprobe-cli/agents/design-constraint-reviewer.md) | 对应章节的正文、流程、字段和边界条件 | 按行为编号的需求表，由 CLI 导出 `specs.tsv`。原文未决定的值留待需求方确认。 |
+| [设计约束审查](../skills/qualityprobe-cli/agents/design-constraint-reviewer.md) | 云捷 FE 的完整 Wiki、逐章覆盖表及其他设计的相关正文 | 按行为编号的需求表，由 CLI 导出 `specs.tsv`。原文未决定的值留待需求方确认。 |
 | [功能验收](../skills/qualityprobe-cli/agents/functional-acceptance.md) | 已确认的规格、设计章节、可调用的真实接口 | 带规格编号的 pytest 用例，或可复核的原生测试证据。失败时交回用例和可重放的输入。 |
 
 定位时优先搜索项目和子模块中的 `codespec/`、`openspec/`、`specs/`。若给出了云捷 FE 编号，或云捷项目的设计只在设计桌面，可以通过已配置的 `cdo` 读取并核对原文。支持独立会话的宿主只向定位 agent 传必要输入，其余宿主由当前 agent 执行同一份指引。

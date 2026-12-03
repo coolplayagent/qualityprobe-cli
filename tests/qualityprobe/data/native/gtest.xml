@@ -1,0 +1,19 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites tests="4" failures="1" disabled="1" errors="0" name="AllTests">
+  <testsuite name="AdapterTest" tests="4" failures="1" disabled="1" skipped="1" errors="0">
+    <testcase name="ArithmeticPasses" status="run" result="completed" classname="AdapterTest" />
+    <testcase name="AssertionFails" status="run" result="completed" classname="AdapterTest">
+      <failure message="adapter.cpp:3&#10;Expected equality of these values:&#10;  403&#10;  404&#10;" type="">adapter.cpp:3
+Expected equality of these values:
+  403
+  404
+</failure>
+    </testcase>
+    <testcase name="MissingDependency" status="run" result="skipped" classname="AdapterTest">
+      <skipped message="adapter.cpp:4&#10;dependency unavailable&#10;">adapter.cpp:4
+dependency unavailable
+</skipped>
+    </testcase>
+    <testcase name="DISABLED_Quarantined" status="notrun" result="suppressed" classname="AdapterTest" />
+  </testsuite>
+</testsuites>

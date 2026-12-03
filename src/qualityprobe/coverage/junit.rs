@@ -140,7 +140,7 @@ impl Import<'_> {
         };
         let ids: BTreeSet<_> = properties(case, "spec_id").into_iter().collect();
         if self.binding == Binding::Single && ids.len() > 1 {
-            return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; split into separately named cases with one spec ID each"));
+            return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; use verify --binding shared for a shared result (see skill references/native-junit.md), or split into separately named cases"));
         }
         if !ids.is_empty() {
             let full = if class.is_empty() {

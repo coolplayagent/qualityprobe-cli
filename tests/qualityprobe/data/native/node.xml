@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Jest 30.5.2, jest-junit 16.0.0; timing and failure output trimmed. -->
+<testsuites name="jest tests" tests="3" failures="1" errors="0">
+  <testsuite name="receipt" errors="0" failures="1" skipped="1" tests="3">
+    <testcase classname="receipt accepts zero" name="receipt accepts zero" />
+    <testcase classname="receipt rejects negative" name="receipt rejects negative">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality</failure>
+    </testcase>
+    <testcase classname="receipt awaits review" name="receipt awaits review">
+      <skipped />
+    </testcase>
+  </testsuite>
+</testsuites>

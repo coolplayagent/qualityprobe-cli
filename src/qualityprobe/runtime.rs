@@ -27,7 +27,11 @@ const FEATURES: &[(&str, &str)] = &[
     ),
     (
         "verify.binding.shared.v1",
-        "Accept shared bindings for compatibility",
+        "Apply a named result to every specification it binds",
+    ),
+    (
+        "workspace.artifacts.v1",
+        "Select a separate artifact directory for each design",
     ),
     ("coverage.replay.v1", "Replay an archived acceptance run"),
     (

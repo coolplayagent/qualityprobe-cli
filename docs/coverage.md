@@ -1,6 +1,6 @@
 # 规格、覆盖率与证据
 
-一条规格可以绑定多个用例。默认每个具名用例的运行结果只归属于一个规格编号。一个结果绑定多个不同编号时，pytest 收集或 JUnit 导入返回 2 并指出用例。共享准备步骤可提取为 fixture 或按参数分别标记。迁移旧测试时 `verify --binding shared` 可沿用原口径。复核按批次归档中的绑定模式计分，旧归档按原方式解释。[完整示例](quickstart.md)
+一条规格可以绑定多个用例。默认每个具名用例的运行结果只归属于一个规格编号。一个结果绑定多个不同编号时，pytest 收集或 JUnit 导入返回 2 并指出用例。共享准备步骤可提取为 fixture 或按参数分别标记。使用 `verify --binding shared` 可将同一原生 testcase 的结果计入它实际验证的多个编号。复核按批次归档中的绑定模式计分，旧归档按原方式解释。[完整示例](quickstart.md)
 
 ## 1. 确定分母
 
@@ -15,6 +15,12 @@
 
 传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/qualityprobe/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
 
+### 云捷 Wiki 导出兼容性
+
+`specs export` 遇到空标题（如独立一行的 `###`）会在标准错误标出文件、行号和原始标题，并沿用最近的有效标题。目录内只有说明、没有需求表的文档可与有需求表的文档并存。整个输入均无需求表或标记后缺表时仍返回 2。
+
+标题和单元格边缘的 Unicode 空白（包括 NBSP）会被裁掉。标题标记和表格分隔行请保留 Markdown 要求的普通空格和分隔符。相对图片路径按原文保留，CLI 导出时不读取图片；若流程或约束只出现在图中，审查时按 Wiki 副本的位置打开图片，提取行为并标注来源。
+
 编号以 `-Q` 结尾或描述含 `【待定` 的条目在报告中显示为 `PENDING`，单列在分母之外。已确认却没有可调用入口的规格仍在分母里。
 
 ## 2. 提供执行证据
@@ -24,7 +30,22 @@
 | Python 固定示例或 Hypothesis 属性测试 | 在 pytest 测试上写 `@pytest.mark.spec("编号")`，在用例中对真实产品结果写显式 `assert` | 收集具名用例，记录业务断言、跳过及执行异常。只有准备动作的空用例会留下缺失项。 |
 | 原生测试报告 | 在具名 JUnit testcase 的属性中提供 `spec_id`，在 suite 提供被测版本和执行前收集的用例数 | 逐条读结果，核对版本和收集数量。原生框架及 CI 负责保证实际执行的版本、范围和断言有效。[原生报告示例](../skills/qualityprobe-cli/references/native-junit.md) |
 
-`verify --design docs/specs` 默认发现 `.ai/qualityprobe/tests/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。
+`verify --design docs/specs` 默认发现 `.ai/qualityprobe/tests/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。从原生测试任务生成并绑定一份报告，可参考 [Java、GoogleTest、Rust、Node.js](../skills/qualityprobe-cli/references/native-frameworks.md) 或 [Go / GoConvey](../skills/qualityprobe-cli/references/go-test.md) 的配方。
+
+### 一个工作区验收多个 FE
+
+例如将 `fe` 设为当前 FE 编号。每次使用对应目录的清单、测试、缓存和证据。也可以用 `--tests` 显式指定该 FE 的测试入口。
+
+```sh
+artifacts=".ai/qualityprobe/$fe"
+design="$artifacts/design"
+"$probe" specs export "$design" --output "$artifacts/specs.tsv"
+"$probe" specs check "$design" "$artifacts/specs.tsv"
+"$probe" verify --design "$design" --artifacts "$artifacts"
+"$probe" coverage --design "$design" --artifacts "$artifacts"
+```
+
+报告中的 `Specs` 和 `Evidence` 给出实际清单与证据索引的绝对路径。默认工作区把路径写入标准错误，便于移动归档后逐字比较标准输出。输入校验失败时路径随诊断打印。缺陷实验也可在 `challenge` 命令末尾加 `--artifacts "$artifacts"`。
 
 ## 3. 解读报告
 

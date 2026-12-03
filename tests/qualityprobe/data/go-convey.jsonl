@@ -1,0 +1,9 @@
+{"Action": "start", "Package": "example.test/pause"}
+{"Action": "run", "Package": "example.test/pause", "Test": "TestPause"}
+{"Action": "output", "Package": "example.test/pause", "Test": "TestPause", "Output": "=== RUN   TestPause\n>->->OPEN-JSON->->->\n{\"Title\": \"暂停沙箱\", \"Depth\": 1, \"Assertions\": []},\n{\"Title\": \"保留超时\", \"Depth\": 2, \"Assertions\": [{\"Failure\": \"\", \"Error\": null, \"Skipped\": false}, {\"Failure\": \"\", \"Error\": null, \"Skipped\": false}]},\n{\"Title\": \"跨 owner\", \"Depth\": 2, \"Assertions\": [{\"Failure\": \"Expected: 404\\nActual:   403\\n(Should equal)!\\nDiff:     '40\\u001b[31m4\\u001b[0m\\u001b[32m3\\u001b[0m'\", \"Error\": null, \"Skipped\": false}]},\n{\"Title\": \"等待环境\", \"Depth\": 2, \"Assertions\": [{\"Failure\": \"\", \"Error\": null, \"Skipped\": true}]},\n<-<-<-CLOSE-JSON<-<-<\n--- FAIL: TestPause (0.00s)\n"}
+{"Action": "fail", "Package": "example.test/pause", "Test": "TestPause"}
+{"Action": "run", "Package": "example.test/pause", "Test": "TestNative"}
+{"Action": "output", "Package": "example.test/pause", "Test": "TestNative", "Output": "=== RUN   TestNative\n    pause_test.go:13: \u001b[32m✔\u001b[0m\n--- PASS: TestNative (0.00s)\n"}
+{"Action": "pass", "Package": "example.test/pause", "Test": "TestNative"}
+{"Action": "output", "Package": "example.test/pause", "Output": "FAIL\nFAIL\texample.test/pause\t0.006s\n"}
+{"Action": "fail", "Package": "example.test/pause"}

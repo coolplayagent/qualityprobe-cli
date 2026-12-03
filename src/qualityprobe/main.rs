@@ -14,9 +14,9 @@ qualityprobe-cli --version | -V
 qualityprobe-cli capabilities [--format table|json]
 qualityprobe-cli specs export DESIGN [--output FILE]
 qualityprobe-cli specs check DESIGN SPECS.tsv
-qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID] [--binding single|shared]
-qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET
-qualityprobe-cli coverage --design DESIGN
+qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID] [--binding single|shared] [--artifacts DIR]
+qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET [--artifacts DIR]
+qualityprobe-cli coverage --design DESIGN [--artifacts DIR]
 qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN]
 Exit 0: complete, 1: missing or failing tests, 2: invalid input or command error.";
 
@@ -62,6 +62,7 @@ fn print_report(report: &Report, source: Option<&Path>, out: &mut impl Write) ->
 #[derive(Default)]
 struct Options<'a> {
     design: Option<&'a Path>,
+    artifacts: Option<&'a Path>,
     tests: Option<&'a Path>,
     native: Vec<PathBuf>,
     revision: Option<&'a str>,
@@ -78,6 +79,9 @@ fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
             return Err("empty option value".into());
         }
         match flag.to_str() {
+            Some("--artifacts") if opts.artifacts.is_none() => {
+                opts.artifacts = Some(Path::new(value))
+            }
             Some("--design") if opts.design.is_none() => opts.design = Some(Path::new(value)),
             Some("--tests") if verify && opts.tests.is_none() => {
                 opts.tests = Some(Path::new(value))
@@ -93,6 +97,39 @@ fn options(args: &[OsString], verify: bool) -> Result<Options<'_>, String> {
         }
     }
     Ok(opts)
+}
+
+fn load_report(
+    opts: &Options<'_>,
+    verify: bool,
+    work: &Path,
+    specs: &Path,
+    evidence: &Path,
+) -> Result<Report, String> {
+    let specs = read_specs(specs, opts.design)?;
+    if verify {
+        let default = work.join("tests");
+        let legacy = Path::new("tests/qualityprobe");
+        let tests = opts.tests.or_else(|| {
+            if default.exists() {
+                Some(default.as_path())
+            } else {
+                (opts.artifacts.is_none() && legacy.exists()).then_some(legacy)
+            }
+        });
+        audit::verify(
+            work,
+            specs,
+            tests,
+            &opts.native,
+            opts.revision,
+            opts.binding.unwrap_or_default(),
+        )
+    } else if specs.first().is_some_and(|s| s.source.is_some()) {
+        audit::review(specs, evidence)
+    } else {
+        assess(specs, read_evidence(evidence)?)
+    }
 }
 
 fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
@@ -116,14 +153,22 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             Ok(0)
         }
         [cmd, op, design, specs] if cmd == "specs" && op == "check" => {
-            let specs = read_specs(Path::new(specs), Some(Path::new(design)))?;
+            let path = std::path::absolute(specs).map_err(|e| e.to_string())?;
+            let specs = read_specs(&path, Some(Path::new(design)))
+                .map_err(|e| format!("Specs: {}\n{e}", path.display()))?;
             writeln!(out, "Design matched: {} specifications", specs.len())
                 .map_err(|e| e.to_string())?;
             Ok(0)
         }
-        [cmd, id, design, test, before, after] if cmd == "challenge" => {
+        [cmd, id, design, test, before, after, rest @ ..] if cmd == "challenge" => {
+            let artifacts = match rest {
+                [] => Path::new(WORKSPACE),
+                [flag, path] if flag == "--artifacts" && !path.is_empty() => Path::new(path),
+                _ => return Err(USAGE.into()),
+            };
             let id = id.to_str().ok_or("specification ID must be UTF-8")?;
             let pair = challenge::run(
+                artifacts,
                 design::load(Path::new(design))?,
                 id,
                 Path::new(test),
@@ -157,56 +202,55 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
         }
         [cmd, args @ ..] if cmd == "verify" || cmd == "coverage" => {
             let verify = cmd == "verify";
-            let work = Path::new(WORKSPACE);
-            let (spec_path, evidence_path, flags) = match args {
+            let (paths, flags) = match args {
                 [specs, evidence, rest @ ..]
                     if !verify && !specs.to_string_lossy().starts_with("--") =>
                 {
-                    (PathBuf::from(specs), PathBuf::from(evidence), rest)
+                    (Some((PathBuf::from(specs), PathBuf::from(evidence))), rest)
                 }
-                _ => {
-                    // Read an old workspace as a pair. Never mix its pointer with a new baseline.
-                    let root = if !verify
-                        && !work.join("specs.tsv").exists()
-                        && !work.join("evidence.tsv").exists()
-                        && Path::new(".ai/evidence.tsv").is_file()
-                    {
-                        Path::new(".ai")
-                    } else {
-                        work
-                    };
-                    (root.join("specs.tsv"), root.join("evidence.tsv"), args)
-                }
+                _ => (None, args),
             };
             let opts = options(flags, verify)?;
-            if (verify
+            let work = opts.artifacts.unwrap_or_else(|| Path::new(WORKSPACE));
+            if paths.is_some() && opts.artifacts.is_some() {
+                return Err("--artifacts cannot be combined with explicit TSV paths".into());
+            }
+            let project_mode = paths.is_none();
+            let (spec_path, evidence_path) = paths.unwrap_or_else(|| {
+                // Only the default workspace may fall back to a pre-migration archive.
+                let root = if !verify
+                    && opts.artifacts.is_none()
+                    && !work.join("specs.tsv").exists()
+                    && !work.join("evidence.tsv").exists()
+                    && Path::new(".ai/evidence.tsv").is_file()
+                {
+                    Path::new(".ai")
+                } else {
+                    work
+                };
+                (root.join("specs.tsv"), root.join("evidence.tsv"))
+            });
+            if (project_mode
                 || spec_path == work.join("specs.tsv")
                 || spec_path == Path::new(".ai/specs.tsv"))
                 && opts.design.is_none()
             {
                 return Err("--design is required in project mode".into());
             }
-            let specs = read_specs(&spec_path, opts.design)?;
-            let traced = specs.first().is_some_and(|s| s.source.is_some());
-            let report = if verify {
-                let default = work.join("tests");
-                let tests = opts.tests.or_else(|| {
-                    [default.as_path(), Path::new("tests/qualityprobe")]
-                        .into_iter()
-                        .find(|p| p.exists())
-                });
-                audit::verify(
-                    specs,
-                    tests,
-                    &opts.native,
-                    opts.revision,
-                    opts.binding.unwrap_or_default(),
-                )?
-            } else if traced {
-                audit::review(specs, &evidence_path)?
-            } else {
-                assess(specs, read_evidence(&evidence_path)?)?
-            };
+            let specs_location = std::path::absolute(&spec_path).map_err(|e| e.to_string())?;
+            let evidence_location =
+                std::path::absolute(&evidence_path).map_err(|e| e.to_string())?;
+            let locations = format!(
+                "Specs: {}\nEvidence: {}",
+                specs_location.display(),
+                evidence_location.display()
+            );
+            let report = load_report(&opts, verify, work, &spec_path, &evidence_path)
+                .map_err(|e| format!("{locations}\n{e}"))?;
+            let traced = report
+                .entries
+                .first()
+                .is_some_and(|entry| entry.spec.source.is_some());
             print_report(
                 &report,
                 opts.design
@@ -214,6 +258,12 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                 out,
             )
             .map_err(|e| e.to_string())?;
+            if opts.artifacts.is_some() {
+                writeln!(out, "{locations}").map_err(|e| e.to_string())?;
+            } else {
+                // Keep the default report byte-for-byte portable when replayed elsewhere.
+                eprintln!("{locations}");
+            }
             Ok(u8::from(
                 report.confirmed() == 0 || report.covered() < report.confirmed(),
             ))

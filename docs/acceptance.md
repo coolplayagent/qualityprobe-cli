@@ -42,7 +42,7 @@ cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
 head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 17 条已确认规格，预期为 `Coverage: 17/17`、`Reach: 17/17`。其中一项验收会故意改坏退款实现，再用记录的缩减输入重现错误，检验工具是否真的能报告失败。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 22 条已确认规格，预期为 `Coverage: 22/22`、`Reach: 22/22`。其中一项验收会故意改坏退款实现，再用记录的缩减输入重现错误，检验工具是否真的能报告失败。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
 

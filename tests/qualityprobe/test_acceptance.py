@@ -11,6 +11,15 @@ import pytest
 from hypothesis import given, settings, strategies as st
 
 
+def skill_reference(name):
+    binary = Path(os.environ["QUALITYPROBE_CLI"]).resolve()
+    if binary.parent.parent.name == "assets":
+        skill = binary.parents[2]
+    else:
+        skill = Path(__file__).resolve().parents[2] / "skills/qualityprobe-cli"
+    return skill / "references" / name
+
+
 def run(project, *args, code=0, isolated=False):
     env = dict(os.environ, QUALITYPROBE_PYTHON=sys.executable)
     if isolated:
@@ -312,12 +321,14 @@ def test_valid():
 """
     case.write_text(source)
     args = ["challenge", "VALID", path.name, case.name, before.name, after.name]
-    text = run(tmp_path, *args)
+    artifacts = Path(".ai/qualityprobe/refunds")
+    text = run(tmp_path, *args, "--artifacts", artifacts)
     assert text.startswith("DISTINGUISHED\tVALID\n")
     assert not (tmp_path / ".ai/qualityprobe/evidence.tsv").exists()
     for phase, status, code in (("before", "FAIL", 1), ("after", "PASS", 1)):
         directory = tmp_path / next(line.split("\t", 2)[-1] for line in text.splitlines()
                                     if line.startswith(phase + "\t"))
+        assert directory.is_relative_to(tmp_path / artifacts / "challenges")
         replay = run(tmp_path, "coverage", directory / "specs.tsv", directory / "evidence.tsv",
                      "--design", path.name, code=code)
         assert f"{status}\tVALID" in replay and "MISSING\tCAP" in replay
@@ -377,3 +388,81 @@ def test_value(n): assert n + 1 > n
     legacy_report = run(old, "coverage", "--design", path.name)
     assert legacy_report == report.replace("Binding: single\n", "")
     assert not (legacy / "qualityprobe").exists()
+
+
+@pytest.mark.spec("SPEC-04")
+def test_wiki_headings_preserve_the_named_section(tmp_path):
+    source = design(tmp_path, "A")
+    text = source.read_text().replace("## Behaviour", "## Behaviour\n\n###\n\n### &nbsp;")
+    source.write_bytes(text.replace("\n", "\r\n").encode())
+    (tmp_path / "notes.spec.md").write_text("# Notes\n\n###\n\n![图](img/flow.png)\n", encoding="utf-8")
+    proc = subprocess.run([os.environ["QUALITYPROBE_CLI"], "specs", "export", "."],
+                          cwd=tmp_path, text=True, encoding="utf-8", capture_output=True)
+    assert proc.returncode == 0
+    assert proc.stdout.splitlines()[1:] == ["A\tdesign.spec.md\tProduct / Behaviour\tproduct\tAccept A"]
+    assert all(part in proc.stderr for part in
+               ("notes.spec.md:3:", "design.spec.md:5:", "design.spec.md:7:", "warning", "###"))
+    assert "no declared requirement tables" in run(tmp_path, "specs", "export", "notes.spec.md", code=2)
+    source.write_text(text.replace("## Behaviour", "## Bad\tTitle"))
+    error = run(tmp_path, "specs", "export", ".", code=2)
+    assert "design.spec.md" in error and "line 3" in error and "Bad\\tTitle" in error
+
+
+@pytest.mark.spec("WORK-03")
+def test_independent_artifacts_in_one_project(tmp_path):
+    legacy = tmp_path / "tests/qualityprobe"
+    legacy.mkdir(parents=True)
+    (legacy / "test_wrong.py").write_text("raise RuntimeError('wrong FE')\n")
+    first, second = (Path(".ai/qualityprobe") / name for name in ("pause", "lifecycle"))
+    reports = []
+    for root, spec in ((first, "A"), (second, "B")):
+        (tmp_path / root).mkdir(parents=True)
+        source = root / "feature.spec.md"
+        (tmp_path / source).write_text(
+            "# Feature\n\n<!-- qualityprobe:requirements -->\n\n"
+            f"| ID | Module | Description |\n|---|---|---|\n| {spec} | api | Accept {spec} |\n")
+        run(tmp_path, "specs", "export", source, "--output", root / "specs.tsv")
+        if root == first:
+            tests = tmp_path / root / "tests"
+            tests.mkdir()
+            (tests / "test_accept.py").write_text(
+                "import pytest\n@pytest.mark.spec('A')\ndef test_accept(): assert 1 + 1 == 2\n")
+        xml = tmp_path / "report.xml"
+        xml.write_text(NATIVE.replace('value="A"', f'value="{spec}"'))
+        report = run(tmp_path, "verify", "--artifacts", root, "--design", source,
+                     "--junit", xml.name, "--revision", "build1")
+        assert f"PASS\t{spec}" in report and str(tmp_path / root / "specs.tsv") in report
+        assert str(tmp_path / root / "evidence.tsv") in report
+        if root == first:
+            assert "test_accept" in report and (tmp_path / root / "cache/pytest").is_dir()
+        reports.append(report)
+    for root, report in zip((first, second), reports):
+        assert run(tmp_path, "coverage", "--artifacts", root, "--design", root / "feature.spec.md") == report
+    assert not (tmp_path / ".ai/qualityprobe/evidence.tsv").exists()
+    err = run(tmp_path, "verify", "--artifacts", first, "--design", second / "feature.spec.md", code=2)
+    assert all(part in err for part in (str(tmp_path / first / "specs.tsv"),
+                                        str(tmp_path / first / "evidence.tsv"), "B: missing"))
+    assert run(tmp_path, "coverage", "--artifacts", first, "--design", first / "feature.spec.md") == reports[0]
+
+
+@pytest.mark.spec("RUN-04")
+@pytest.mark.parametrize(("outcome", "verdict", "code"), [("", "PASS", 0), ("<failure/>", "FAIL", 1)])
+def test_native_shared_result_keeps_one_testcase(tmp_path, outcome, verdict, code):
+    ids = ["STATUS", "TIMEOUT", "NETWORK"]
+    path = design(tmp_path, *ids)
+    name = "TestE2bGetSandbox/成功获取sandbox返回200"
+    xml = tmp_path / "native.xml"
+    xml.write_text(
+        NATIVE.replace("receipt", name)
+        .replace('<property name="spec_id" value="A"/>',
+                 "".join(f'<property name="spec_id" value="{i}"/>' for i in ids))
+        .replace("</testcase>", outcome + "</testcase>"), encoding="utf-8")
+    args = ["verify", "--design", path.name, "--junit", xml.name, "--revision", "build1"]
+    error = run(tmp_path, *args, code=2)
+    assert "--binding shared" in error and "references/native-junit.md" in error
+    report = run(tmp_path, *args, "--binding", "shared", code=code)
+    assert report.startswith(f"Coverage: {3 if code == 0 else 0}/3\nReach: 3/3\n")
+    for spec in ids:
+        entry = report.split(f"{verdict}\t{spec}\t")[1].splitlines()
+        assert entry[2].endswith("native-0.xml " + name)
+    assert run(tmp_path, "coverage", "--design", path.name, code=code) == report

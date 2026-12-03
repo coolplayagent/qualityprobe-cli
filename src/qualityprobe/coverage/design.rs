@@ -91,6 +91,12 @@ pub fn load(root: &Path) -> Result<Vec<Specification>, String> {
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         specs.extend(parse_document(&name, &text).map_err(|e| format!("{name}: {e}"))?);
     }
+    if specs.is_empty() {
+        return Err(format!(
+            "{}: no declared requirement tables",
+            root.display()
+        ));
+    }
     index(&specs)?;
     Ok(specs)
 }
@@ -250,7 +256,13 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
                     }
                     let title = title.trim();
                     if title.is_empty() || title.chars().any(char::is_control) {
-                        return Err("invalid section title".into());
+                        let line = text[..range.start].bytes().filter(|b| *b == b'\n').count() + 1;
+                        let raw = text[range].trim_end_matches('\n');
+                        if title.is_empty() {
+                            eprintln!("{doc}:{line}: warning: skipped empty section title {raw:?}");
+                            continue;
+                        }
+                        return Err(format!("line {line}: invalid section title {raw:?}"));
                     }
                     headings.retain(|(prior, _)| *prior < level as usize);
                     headings.push((level as usize, title.to_owned()));
@@ -273,9 +285,6 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
     }
     if marked {
         return Err("requirements marker has no table".into());
-    }
-    if specs.is_empty() {
-        return Err("no declared requirement tables".into());
     }
     Ok(specs)
 }
