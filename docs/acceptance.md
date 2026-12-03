@@ -42,9 +42,11 @@ cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
 head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 22 条已确认规格，预期为 `Coverage: 22/22`、`Reach: 22/22`。其中一项验收会故意改坏退款实现，再用记录的缩减输入重现错误，检验工具是否真的能报告失败。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 26 条已确认规格，预期为 `Coverage: 26/26`、`Reach: 26/26`。Java、GoogleTest、Rust 和 Jest 各有独立编号，漏测某个框架时可在报告里找到对应的 MISSING 项。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
+
+PR 和推送到 main 的提交在 Linux 上运行 Bazel 测试，并从解压的 skill 执行完整验收与回放。发布任务对四平台包使用同一验收脚本，将 Git 提交 SHA 写入验收归档的 `revision.txt`。[提交检查](../.github/workflows/test.yml)
 
 | 阶段 | 验收内容 |
 |---|---|

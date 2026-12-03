@@ -1,0 +1,33 @@
+name: Test skill
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: bazel-contrib/setup-bazel@0.19.2
+        with:
+          bazelisk-cache: true
+          repository-cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pytest hypothesis
+      - name: Test Bazel targets and verify the installed CLI
+        run: |
+          set -euo pipefail
+          bazel test //...
+          bazel build //:host_skill_archive
+          tar -xzf bazel-bin/host_skill_archive.tar.gz -C "$RUNNER_TEMP"
+          bash packaging/verify_skill.sh "$RUNNER_TEMP/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli" "$GITHUB_SHA"

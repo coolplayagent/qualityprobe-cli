@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import tempfile
+import traceback
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -11,6 +12,11 @@ import pytest
 
 
 def assertion_failure(error):
+    # A lazily requested fixture runs inside the call phase. Its setup (including
+    # a cached setup exception) still cannot establish a business outcome.
+    lookup = pytest.FixtureRequest.getfixturevalue.__code__
+    if any(frame.f_code is lookup for frame, _ in traceback.walk_tb(error.__traceback__)):
+        return False
     if isinstance(error, (AssertionError, pytest.fail.Exception)):
         return True
     return any(assertion_failure(child) for child in getattr(error, "exceptions", ()))
@@ -31,7 +37,8 @@ class Collector:
         self.observed = set()
         self.in_call = None
         self.incomplete = []
-        self.failed_reports = False
+        self.classified_failures = set()
+        self.reported_failures = set()
 
     def pytest_configure(self, config):
         config.addinivalue_line("markers", "spec(*ids): confirmed design specification IDs")
@@ -84,23 +91,39 @@ class Collector:
             self.observed.add(item.nodeid)
 
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_fixture_setup(self):
+        active = self.in_call
+        self.in_call = None
+        try:
+            yield
+        finally:
+            self.in_call = active
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_runtest_logreport(self, report):
+        yield
+        if report.failed:
+            self.reported_failures.add(report.nodeid)
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_runtest_makereport(self, item, call):
         report = (yield).get_result()
-        self.failed_reports |= report.failed
+        if report.failed:
+            self.classified_failures.add(item.nodeid)
         phases = self.phases[item.nodeid]
-        if report.skipped or hasattr(report, "wasxfail") or (
+        if hasattr(report, "wasxfail") or (
             report.when == "call" and str(report.longrepr).startswith("[XPASS(strict)]")
         ):
+            result = "skipped" if self.in_call == item.nodeid else "xfail"
+        elif report.skipped:
             result = "skipped"
         elif report.failed:
             business_failure = report.when == "call" and call.excinfo and assertion_failure(call.excinfo.value)
             result = "failure" if business_failure else "error"
-        elif report.when == "call" and item.nodeid not in self.observed:
-            phases["call"] = ("skipped", "No passing Python assertion observed during the test call")
-            return
         else:
             result = "passed"
-        phases[report.when] = (result, report.longreprtext)
+        # A subtest and its parent share both nodeid and phase.
+        phases.setdefault(report.when, []).append((result, report.longreprtext))
 
     def write(self, path, revision):
         suite = ET.Element("testsuite", name="pytest", tests=str(len(self.cases)))
@@ -115,14 +138,26 @@ class Collector:
             phases = self.phases[name]
             if "setup" not in phases or "teardown" not in phases:
                 raise ValueError(f"incomplete pytest execution: {name}")
-            if phases["setup"][0] == "passed" and "call" not in phases:
+            if all(result == "passed" for result, _ in phases["setup"]) and "call" not in phases:
                 raise ValueError(f"missing pytest call: {name}")
+            outcomes = {}
+            for reports in phases.values():
+                for result, detail in reports:
+                    outcomes.setdefault(result, []).append(detail)
+            observed = name in self.observed and "xfail" not in outcomes
+            if "xfail" in outcomes:
+                outcomes.setdefault("skipped", []).extend(outcomes.pop("xfail"))
+            if not observed and outcomes.keys() == {"passed"}:
+                outcomes["skipped"] = ["No passing Python assertion observed during the test call"]
             for kind in ("failure", "error", "skipped"):
-                messages = [detail for result, detail in phases.values() if result == kind]
-                if messages:
-                    ET.SubElement(case, kind).text = xml_text("\n".join(messages))
-                    if kind != "failure" and phases.get("call", (None,))[0] == "passed":
+                if kind in outcomes:
+                    ET.SubElement(case, kind).text = xml_text("\n".join(outcomes[kind]))
+                    if kind != "failure" and observed:
                         ET.SubElement(props, "property", name="qualityprobe.call", value="passed")
+                    if kind == "failure":
+                        for other in ("error", "skipped"):
+                            if other in outcomes:
+                                ET.SubElement(props, "property", name="qualityprobe.incomplete", value=other)
                     break
         ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
@@ -148,7 +183,9 @@ def main():
         return code
     if collector.incomplete:
         raise ValueError(f"incomplete pytest collection: {collector.incomplete}")
-    if (code == 5) != (not collector.cases) or (code == 1) != collector.failed_reports:
+    if collector.reported_failures != collector.classified_failures:
+        raise ValueError("pytest reported failures disagree with classified case results")
+    if (code == 5) != (not collector.cases) or (code == 1) != bool(collector.reported_failures):
         raise ValueError("pytest exit status disagrees with collected tests")
     collector.write(directory / "pytest.xml", revision)
     return 0

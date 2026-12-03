@@ -458,7 +458,7 @@
     "@@rules_rust+//crate_universe:extensions.bzl%crate": {
       "general": {
         "bzlTransitiveDigest": "ycdtxIZITYOziV+VvaC5nRkxcnOHhYaYT0HOG677nYg=",
-        "usagesDigest": "8cvNHwlZC6XQK70+iJ4cjXu7DbWu+KePzzLUe7ccz5Y=",
+        "usagesDigest": "PIE7H6PR602Y6C4uy+DZEPr/wQ2oKFnnRi/HyipLgWg=",
         "recordedInputs": [
           "ENV:CARGO_BAZEL_DEBUG \\0",
           "ENV:CARGO_BAZEL_GENERATOR_SHA256 \\0",
@@ -480,8 +480,8 @@
           "REPO_MAPPING:rules_rust+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_rust+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_rust+,rules_cc rules_cc+",
-          "FILE:@@//Cargo.lock 32bb99e1a6c28b2a5e2594875f783ed374822536748a3c6e539976c19e047a9a",
-          "FILE:@@//Cargo.toml a3641ed3d14feb1d481b6325f125c15fbbb3077ae9764ef726af9acfd9180c2f"
+          "FILE:@@//Cargo.lock febd3bd6b683d62ab0964e61dd629163a4f4dfded9062616dbcd0e1153857a45",
+          "FILE:@@//Cargo.toml f57307b1ac406ec2efb90c2ccfb64130ebf3de92d135bec4bb6b615e18f32a71"
         ],
         "generatedRepoSpecs": {
           "crates": {

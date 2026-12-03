@@ -34,8 +34,12 @@ def bind(project, reports, rows, output):
                           capture_output=True, text=True, encoding="utf-8")
 
 
-@pytest.mark.spec("NATIVE-01")
-@pytest.mark.parametrize("framework", CASES)
+@pytest.mark.parametrize("framework", [
+    pytest.param("java", marks=pytest.mark.spec("JAVA-01")),
+    pytest.param("gtest", marks=pytest.mark.spec("GTEST-01")),
+    pytest.param("rust", marks=pytest.mark.spec("RUST-01")),
+    pytest.param("node", marks=pytest.mark.spec("JEST-01")),
+])
 def test_real_report_preserves_case_identity_and_outcome(tmp_path, framework):
     cases = CASES[framework]
     ids = [f"SPEC-{i}" for i in range(len(cases))]
@@ -52,6 +56,27 @@ def test_real_report_preserves_case_identity_and_outcome(tmp_path, framework):
         block = live.split(f"{status}\t{spec}\t")[1].splitlines()
         assert block[2].endswith(f"native-0.xml {cls}::{name}")
     assert run(tmp_path, "coverage", "--design", path, code=1) == live
+
+
+@pytest.mark.spec("NATIVE-01")
+def test_distinct_class_and_case_pairs_survive_native_import(tmp_path):
+    pairs = [("ledger", "refund::zero"), ("ledger::refund", "zero")]
+    path = design(tmp_path, "REFUND")
+    suite = ET.Element("testsuite", tests="2")
+    for cls, name in pairs:
+        ET.SubElement(suite, "testcase", classname=cls, name=name)
+    original = tmp_path / "original.xml"
+    ET.ElementTree(suite).write(original, encoding="utf-8")
+    output = tmp_path / "bound.xml"
+    proc = bind(tmp_path, [original], [(cls, name, "REFUND") for cls, name in pairs], output)
+    assert proc.returncode == 0, proc.stderr
+    live = run(tmp_path, "verify", "--design", path, "--junit", output, "--revision", "build-9")
+    assert live.startswith("Coverage: 1/1\nReach: 1/1\n")
+    assert [line.strip() for line in live.splitlines() if "native-0.xml" in line] == [
+        'pass\tnative-0.xml ("ledger", "refund::zero")',
+        'pass\tnative-0.xml ("ledger::refund", "zero")',
+    ]
+    assert run(tmp_path, "coverage", "--design", path) == live
 
 
 @pytest.mark.spec("NATIVE-02")

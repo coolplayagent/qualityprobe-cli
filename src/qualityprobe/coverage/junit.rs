@@ -1,7 +1,7 @@
 //! Read complete, version-bound JUnit suites. Suite totals alone cannot establish a case result.
 use crate::domain::{Binding, Evidence, Outcome};
 use roxmltree::{Document, Node};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 fn named(node: Node, tag: &str) -> bool {
     node.is_element() && node.tag_name().name() == tag
@@ -37,17 +37,31 @@ struct Counts {
     skipped: usize,
 }
 
+struct CaseEvidence<'a> {
+    ids: BTreeSet<&'a str>,
+    outcome: Outcome,
+    call_passed: bool,
+    incomplete: Vec<Outcome>,
+}
+
+fn display_name(class: &str, name: &str) -> String {
+    if class.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{class}::{name}")
+    }
+}
+
 struct Import<'a> {
     binding: Binding,
     revision: &'a str,
     source: &'a str,
-    names: HashSet<String>,
     has_receipt: bool,
-    evidence: Vec<Evidence>,
+    cases: BTreeMap<(&'a str, &'a str), CaseEvidence<'a>>,
 }
 
-impl Import<'_> {
-    fn suite(&mut self, suite: Node, inherited: bool) -> Result<Counts, String> {
+impl<'a> Import<'a> {
+    fn suite(&mut self, suite: Node<'a, 'a>, inherited: bool) -> Result<Counts, String> {
         let revisions = properties(suite, "qualityprobe.revision");
         let collected = properties(suite, "qualityprobe.collected");
         let stamped = !revisions.is_empty() || !collected.is_empty();
@@ -101,7 +115,7 @@ impl Import<'_> {
         Ok(counts)
     }
 
-    fn case(&mut self, case: Node) -> Result<Outcome, String> {
+    fn case(&mut self, case: Node<'a, 'a>) -> Result<Outcome, String> {
         let name = case
             .attribute("name")
             .filter(|v| !v.trim().is_empty())
@@ -143,34 +157,69 @@ impl Import<'_> {
             return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; use verify --binding shared for a shared result (see skill references/native-junit.md), or split into separately named cases"));
         }
         if !ids.is_empty() {
-            let full = if class.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{class}::{name}")
-            };
-            if full.chars().any(char::is_control) || !self.names.insert(full.clone()) {
-                return Err(format!("invalid or duplicate named JUnit case {full:?}"));
-            }
-            for id in ids {
-                // A passing call followed by a fixture teardown error is reached but incomplete.
-                if self.source == "pytest.xml"
+            let identity = (class, name);
+            let record = CaseEvidence {
+                ids,
+                outcome: observed,
+                call_passed: self.source == "pytest.xml"
                     && outcome != Outcome::Pass
-                    && properties(case, "qualityprobe.call") == ["passed"]
-                {
-                    self.evidence.push(Evidence {
-                        spec_id: id.to_owned(),
-                        outcome: Outcome::Pass,
-                        assertion: format!("{} {full} [call]", self.source),
-                    });
-                }
-                self.evidence.push(Evidence {
-                    spec_id: id.to_owned(),
-                    outcome: observed,
-                    assertion: format!("{} {full}", self.source),
-                });
+                    && properties(case, "qualityprobe.call") == ["passed"],
+                incomplete: if self.source == "pytest.xml" && outcome == Outcome::Fail {
+                    properties(case, "qualityprobe.incomplete")
+                        .into_iter()
+                        .map(|value| match value {
+                            "error" => Ok(Outcome::Error),
+                            "skipped" => Ok(Outcome::Ignored),
+                            _ => Err(format!("{name}: invalid incomplete pytest outcome {value}")),
+                        })
+                        .collect::<Result<_, _>>()?
+                } else {
+                    Vec::new()
+                },
+            };
+            if class.chars().chain(name.chars()).any(char::is_control)
+                || self.cases.insert(identity, record).is_some()
+            {
+                return Err(format!(
+                    "invalid or duplicate named JUnit case {identity:?}"
+                ));
             }
         }
         Ok(outcome)
+    }
+
+    fn into_evidence(self) -> Vec<Evidence> {
+        // Keep existing reports byte-for-byte stable when their labels are unambiguous.
+        let mut labels = HashSet::new();
+        let ambiguous = self
+            .cases
+            .keys()
+            .any(|(class, name)| !labels.insert(display_name(class, name)));
+        let mut evidence = Vec::new();
+        for ((class, name), case) in self.cases {
+            let label = if ambiguous {
+                format!("({class:?}, {name:?})")
+            } else {
+                display_name(class, name)
+            };
+            for id in case.ids {
+                let mut push = |outcome, suffix| {
+                    evidence.push(Evidence {
+                        spec_id: id.to_owned(),
+                        outcome,
+                        assertion: format!("{} {label}{suffix}", self.source),
+                    })
+                };
+                push(case.outcome, "");
+                if case.call_passed {
+                    push(Outcome::Pass, " [call]");
+                }
+                for &outcome in &case.incomplete {
+                    push(outcome, " [incomplete]");
+                }
+            }
+        }
+        evidence
     }
 }
 
@@ -189,13 +238,12 @@ pub fn evidence(
         binding,
         revision,
         source,
-        names: HashSet::new(),
         has_receipt: false,
-        evidence: Vec::new(),
+        cases: BTreeMap::new(),
     };
     import.suite(root, false)?;
     if !import.has_receipt {
         return Err("JUnit report lacks a version-bound collection receipt".into());
     }
-    Ok(import.evidence)
+    Ok(import.into_evidence())
 }

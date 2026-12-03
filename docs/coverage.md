@@ -61,6 +61,8 @@ design="$artifacts/design"
 
 对 `FAIL`，先读报告里的设计章节，再打开用例和该批次的原始输出。Hypothesis 的缩减输入保存在 `pytest.log`。对 `MISSING`，检查是否绑定了正确编号、测试是否被跳过、是否真正断言了可观察结果。即使报告全绿，评审时仍应问「哪一种错误实现会让这个断言失败」。
 
+pytest 的一个具名用例可以含多个子测试。任何业务断言失败都会使该规格显示 FAIL。若已有业务断言通过，随后跳过或发生执行异常，状态为 MISSING，仍计入 Reach。fixture 自身的断言属于准备步骤，即使用 `request.getfixturevalue()` 在测试体内请求 fixture，也遵循同一口径。
+
 ## 4. 复核同一次运行
 
 `verify` 发布一次完整结果后，`.ai/qualityprobe/evidence.tsv` 指向批次目录及 `sources.tsv` 的 SHA-256。批次内有规格快照、版本标识、原始报告及文件摘要。运行了 Python 验收时还有 `pytest.xml` 和 `pytest.log`。未显式指定版本的 Python 现场运行以批次名标识。

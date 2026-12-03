@@ -159,13 +159,7 @@ jobs:
           check_asset linux-aarch64/qualityprobe-cli 'ELF 64-bit.*aarch64'
           check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
-          probe="$skill/assets/linux-x86_64/qualityprobe-cli"
-          "$probe" specs export docs/specs --output .ai/qualityprobe/specs.tsv
-          export QUALITYPROBE_CLI="$probe"
-          export QUALITYPROBE_PYTHON="$(command -v python)"
-          "$probe" verify --design docs/specs --tests tests/qualityprobe > "$RUNNER_TEMP/live-report"
-          "$probe" coverage --design docs/specs > .ai/qualityprobe/report.txt
-          cmp "$RUNNER_TEMP/live-report" .ai/qualityprobe/report.txt
+          bash packaging/verify_skill.sh "$skill/assets/linux-x86_64/qualityprobe-cli" "$GITHUB_SHA"
           tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/qualityprobe/specs.tsv .ai/qualityprobe/evidence.tsv .ai/qualityprobe/runs .ai/qualityprobe/report.txt docs/specs
           (cd "$RUNNER_TEMP/release" && sha256sum *.tar.gz > SHA256SUMS)
           mkdir -p "$RUNNER_TEMP/pages"

@@ -3,7 +3,7 @@ name: qualityprobe-cli
 description: Agent 在设计阶段和开发阶段都必须使用本 skill。设计时从原文提取可验收行为和待裁决项，开发时以 pytest 或 JUnit 逐条验收实现，也可用修复前后版本检验断言。
 metadata:
   short-description: 从功能设计生成验收清单，按规格报告通过、失败和漏测项。
-  version: "0.9.0"
+  version: "0.9.1"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
