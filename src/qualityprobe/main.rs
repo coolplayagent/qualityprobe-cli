@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-qualityprobe-cli --version | -V
+qualityprobe-cli version | --version | -V
 qualityprobe-cli capabilities [--format table|json]
 qualityprobe-cli specs export DESIGN [--output FILE]
 qualityprobe-cli specs check DESIGN SPECS.tsv
@@ -134,8 +134,12 @@ fn load_report(
 
 fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
     match args {
-        [flag] if flag == "--version" || flag == "-V" => {
+        [arg] if arg == "version" || arg == "--version" || arg == "-V" => {
             writeln!(out, "qualityprobe-cli {}", runtime::VERSION).map_err(|e| e.to_string())?;
+            Ok(0)
+        }
+        [cmd, help] if cmd == "version" && (help == "--help" || help == "-h") => {
+            writeln!(out, "qualityprobe-cli version").map_err(|e| e.to_string())?;
             Ok(0)
         }
         [cmd, rest @ ..] if cmd == "capabilities" => runtime::capabilities(rest, out),

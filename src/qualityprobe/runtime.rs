@@ -11,6 +11,10 @@ const FEATURES: &[(&str, &str)] = &[
         "runtime.capabilities.v1",
         "Discover the CLI version, platform and capabilities",
     ),
+    (
+        "runtime.version.v1",
+        "Print the CLI version with the version subcommand",
+    ),
     ("specs.export.v1", "Export a design baseline to TSV"),
     (
         "specs.check.v1",

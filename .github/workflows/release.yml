@@ -71,8 +71,10 @@ jobs:
           Copy-Item "$bin/src/qualityprobe/$env:BINARY" $probe
           $expected = python -c "import tomllib; print(tomllib.load(open('Cargo.toml','rb'))['package']['version'])"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = & $probe --version
-          if ($LASTEXITCODE -ne 0 -or $version -cne "qualityprobe-cli $expected") { throw "Unexpected CLI version: $version" }
+          foreach ($arg in @('version', '--version', '-V')) {
+            $version = & $probe $arg
+            if ($LASTEXITCODE -ne 0 -or ($version -isnot [string]) -or $version -cne "qualityprobe-cli $expected") { throw "Unexpected output for $arg on $env:PLATFORM" }
+          }
           $json = & $probe capabilities --format json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $caps = ($json -join "`n") | ConvertFrom-Json -ErrorAction Stop

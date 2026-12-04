@@ -60,7 +60,7 @@
 
 | 编号 | 模块 | 功能描述 |
 |---|---|---|
-| CLI-01 | runtime | 在空目录独立运行 `--version` 或 `-V`，以退出码 0 仅输出一行 `qualityprobe-cli X.Y.Z`，版本与发布包一致。 |
+| CLI-01 | runtime | 在空目录独立运行 `version`、`--version` 或 `-V`，均以退出码 0 仅输出相同的一行 `qualityprobe-cli X.Y.Z`，版本与发布包一致。`version --help` 和 `version -h` 打印该子命令用法，其他额外参数返回 2。 |
 | CLI-02 | runtime | `capabilities` 默认列出当前 CLI 的能力，`--format json` 输出含整数 schema_version、cli_version、当前二进制平台和版本化能力 ID 的 JSON。查询可在没有项目、Python 或配置的空目录执行，目录保持为空。无效格式返回 2。 |
 
 [如何运行这份基线的验收用例](../acceptance.md) · [逐项结果与计数规则](../coverage.md)

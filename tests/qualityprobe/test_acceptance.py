@@ -51,6 +51,12 @@ def test_standalone_version(tmp_path):
     version = run(tmp_path, "--version", isolated=True)
     assert re.fullmatch(r"qualityprobe-cli \d+\.\d+\.\d+\n", version)
     assert run(tmp_path, "-V", isolated=True) == version
+    assert run(tmp_path, "version", isolated=True) == version
+    usage = "qualityprobe-cli version"
+    assert usage in run(tmp_path, "--help", isolated=True)
+    for flag in ("--help", "-h"):
+        assert run(tmp_path, "version", flag, isolated=True) == usage + "\n"
+    assert usage in run(tmp_path, "version", "extra", code=2, isolated=True)
     assert not list(tmp_path.iterdir())
 
 
@@ -65,7 +71,7 @@ def test_offline_capabilities(tmp_path):
     assert info["platform"] == {"os": platform.system().lower(), "architecture": arch}
     ids = info["capabilities"]
     assert isinstance(ids, list) and len(set(ids)) == len(ids)
-    assert {"runtime.capabilities.v1", "specs.export.v1", "specs.check.v1", "verify.pytest.v1",
+    assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1", "verify.pytest.v1",
             "verify.junit.v1", "verify.binding.single.v1", "verify.binding.shared.v1",
             "coverage.replay.v1", "coverage.legacy-tsv.v1", "challenge.v1"} <= set(ids)
     human = run(tmp_path, "capabilities", isolated=True)
