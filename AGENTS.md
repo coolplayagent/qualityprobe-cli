@@ -8,7 +8,7 @@
 
 今年开发 qualityprobe-cli。skill 引导 LLM 选择测试方法、编写可执行断言，Rust CLI 汇总功能规格的验收证据。用 Bazel 定义和构建模块，模块内采用 DDD。skill 可按需要定义多个 agent 看护不同能力。
 
-Agent 在设计阶段和开发阶段都必须使用 [qualityprobe-cli skill](skills/qualityprobe-cli/SKILL.md)。设计时确定可验收行为、反例及待裁决项。开发时按已确认编号执行断言，交付逐项结果和证据路径。消费项目中本 skill 生成的文件统一放在项目根目录的 `.ai/qualityprobe/`。
+Agent 在设计阶段、开发阶段和质量巡检中都必须使用 [qualityprobe-cli skill](skills/qualityprobe-cli/SKILL.md)。设计时确定可验收行为、反例及待裁决项。开发时按已确认编号执行断言，交付逐项结果和证据路径。质量巡检时按版本复核验收覆盖率、触达率和未通过的规格。消费项目中本 skill 生成的文件统一放在项目根目录的 `.ai/qualityprobe/`。
 
 ## How to talk to me
 
