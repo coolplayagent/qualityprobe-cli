@@ -42,7 +42,7 @@ cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
 head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 27 条已确认规格，预期为 `Coverage: 27/27`、`Reach: 27/27`。其中 SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 28 条已确认规格，预期为 `Coverage: 28/28`、`Reach: 28/28`。其中 SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。SPEC-06 从包内读取开发补表示例，核对存量约束、修复要求和待裁决行为的验收结果。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
 

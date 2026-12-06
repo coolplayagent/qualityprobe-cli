@@ -8,7 +8,7 @@
 
 ## 第一次使用
 
-Agent 在设计阶段、开发阶段和质量巡检中都必须使用本 skill。设计时从原文整理可独立验收的规格与待决问题，开发时用真实入口验证这些规格。质量巡检时对照设计基线复核对应版本的验收报告，指出哪些规格失败、哪些还缺证据。消费项目可将这条约定写入自己的 `AGENTS.md`。本 skill 生成的设计、测试与证据统一放在项目根目录的 `.ai/qualityprobe/`。
+Agent 在设计阶段、开发阶段和质量巡检中都必须使用本 skill。设计时从原文整理可独立验收的规格与待决问题，开发时若会话中没有需求表，先对照存量 spec 和本次改动补建，再用真实入口验证已确认的规格。质量巡检时对照设计基线复核对应版本的验收报告，指出哪些规格失败、哪些还缺证据。消费项目可将这条约定写入自己的 `AGENTS.md`。本 skill 生成的设计、测试与证据统一放在项目根目录的 `.ai/qualityprobe/`。
 
 1. **选择与你的 CLI 匹配的文档。** 从 v0.9.3 起，在任意目录运行 `qualityprobe-cli version` 即可读取版本。等价写法 `--version` 和 `-V` 从 v0.8.0 起可用。运行 `qualityprobe-cli capabilities` 可查看此二进制支持的功能。自动化工具可用 `capabilities --format json` 读取 `schema_version`、`cli_version`、`platform` 和版本化的能力 ID 列表 `capabilities`。例如 `challenge.v1` 表示支持冻结断言对照。旧版本可按发布标签查看文档。[v0.7.0 使用文档](https://github.com/coolplayagent/qualityprobe-cli/blob/v0.7.0/README.md) · [从当前源码构建](docs/acceptance.md)
 2. **安装 skill。** 可使用本机构建的 skill 包，也可从 Release 下载与你要运行的流程匹配的 `qualityprobe-cli-vX.Y.Z.tar.gz`，解压到 coding agent 的 skills 目录。例如 Codex 的入口为 `~/.codex/skills/qualityprobe-cli/SKILL.md`。一个发布包同时包含 Linux 和 Windows 的 x86_64、ARM64 可执行文件，按 `assets/<平台>/` 存放。自 `v0.6.0` 起，直接运行对应平台目录里的 CLI。升级已有安装时，请整体替换 skill 目录。[发布包与校验和](https://github.com/coolplayagent/qualityprobe-cli/releases) · [各平台的启动路径](skills/qualityprobe-cli/SKILL.md#在消费项目中验收)

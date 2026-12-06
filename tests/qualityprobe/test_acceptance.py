@@ -159,24 +159,43 @@ NATIVE = """<testsuite name="native" tests="1">
 </testsuite>"""
 
 
-@pytest.mark.spec("SPEC-05")
-def test_pause_example_exposes_untested_state(tmp_path):
-    guide = skill_reference("fe-wiki-review.md").read_text(encoding="utf-8")
+def export_guide_example(project, guide_name):
+    guide = skill_reference(guide_name).read_text(encoding="utf-8")
     example = guide.split("~~~markdown\n", 1)[1].split("\n~~~", 1)[0]
-    path = tmp_path / "pause.spec.md"
+    path = project / ".ai/qualityprobe/design" / (Path(guide_name).stem + ".spec.md")
+    path.parent.mkdir(parents=True)
     path.write_text(example, encoding="utf-8")
     specs = ".ai/qualityprobe/specs.tsv"
-    run(tmp_path, "specs", "export", path.name, "--output", specs)
-    run(tmp_path, "specs", "check", path.name, specs)
+    run(project, "specs", "export", str(path), "--output", specs)
+    run(project, "specs", "check", str(path), specs)
+    return path
+
+
+@pytest.mark.spec("SPEC-05")
+def test_pause_example_exposes_untested_state(tmp_path):
+    path = export_guide_example(tmp_path, "fe-wiki-review.md")
 
     # The native report supplies evidence only for the response code.
     (tmp_path / "response.xml").write_text(
         NATIVE.replace('name="receipt"', 'name="returns_204"').replace('value="A"', 'value="PAUSE-07"'))
-    live = run(tmp_path, "verify", "--design", path.name, "--junit", "response.xml",
+    live = run(tmp_path, "verify", "--design", str(path), "--junit", "response.xml",
                "--revision", "build1", code=1)
     assert re.search(r"^PASS\tPAUSE-07\t[^\n]*204", live, re.MULTILINE)
     assert re.search(r"^MISSING\tPAUSE-08\t[^\n]*保持暂停", live, re.MULTILINE)
-    assert run(tmp_path, "coverage", "--design", path.name, code=1) == live
+    assert run(tmp_path, "coverage", "--design", str(path), code=1) == live
+
+
+@pytest.mark.spec("SPEC-06")
+def test_development_baseline_separates_contract_from_observed_change(tmp_path):
+    path = export_guide_example(tmp_path, "change-baseline.md")
+    (tmp_path / "write.xml").write_text(NATIVE.replace('value="A"', 'value="EXP-02"'))
+    live = run(tmp_path, "verify", "--design", str(path), "--junit", "write.xml",
+               "--revision", "build1", code=1)
+    assert live.startswith("Coverage: 1/2\nReach: 1/2\n")
+    assert re.search(r"^MISSING\tEXP-01\t[^\n]*表头", live, re.MULTILINE)
+    assert re.search(r"^PASS\tEXP-02\t[^\n]*非零", live, re.MULTILINE)
+    assert re.search(r"^PENDING\tEXP-03-Q\t[^\n]*行尾", live, re.MULTILINE)
+    assert run(tmp_path, "coverage", "--design", str(path), code=1) == live
 
 
 @pytest.fixture
