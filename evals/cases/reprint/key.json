@@ -1,0 +1,13 @@
+{
+  "suite":"regression",
+  "origin":"synthetic",
+  "input_sha256":"18c6af7efe9c79c8a7abd883fdec4337fb09ccd538aade5231d39c3ad185dffd",
+  "expected":[
+    {"id":"R1","kind":"confirmed","text":"已结清订单重打一次打印一张收据。"},
+    {"id":"R2","kind":"confirmed","text":"已结清订单重打的收据金额等于原收据金额。"},
+    {"id":"R3","kind":"confirmed","text":"已结清订单重打不改变订单余额。"},
+    {"id":"R4","kind":"confirmed","text":"已结清订单连续点击两次，两次分别打印，共两张。"},
+    {"id":"R5","kind":"confirmed","text":"未结清订单重打提示尚未结清。"},
+    {"id":"R6","kind":"confirmed","text":"未结清订单重打没有打印收据。"}
+  ]
+}

@@ -42,7 +42,9 @@ cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
 head -n 2 .ai/qualityprobe/live.txt
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 28 条已确认规格，预期为 `Coverage: 28/28`、`Reach: 28/28`。其中 SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。SPEC-06 从包内读取开发补表示例，核对存量约束、修复要求和待裁决行为的验收结果。[验收基线](specs/qualityprobe.spec.md)
+`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 32 条已确认规格，预期为 `Coverage: 32/32`、`Reach: 32/32`。SPEC-07 验证原文引用，RUN-06 对照修复行为和保留行为，AUD-02、AUD-03 验证两版巡检。skill 自身的设计提取另用独立样本评估。[设计评审盲测](design-review-pilot.md)
+
+SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。SPEC-06 从包内读取开发补表示例，核对存量约束、修复要求和待裁决行为的验收结果。[验收基线](specs/qualityprobe.spec.md)
 
 ## GitHub Actions 交付什么
 

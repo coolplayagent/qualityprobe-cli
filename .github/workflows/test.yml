@@ -24,6 +24,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install pytest hypothesis
+      - name: Exercise skill evaluation scoring
+        run: python3 -m unittest discover -s evals -p 'test_*.py'
       - name: Test Bazel targets and verify the installed CLI
         run: |
           set -euo pipefail

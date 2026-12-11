@@ -173,12 +173,22 @@ pub(crate) fn capture(
     }
     write_atomic(&dir.join("sources.tsv"), &sources)?;
     let seal = digest(sources.as_bytes());
-    let report = replay(specs, dir, &seal)?;
+    let archive = replay(Some(specs), dir, &seal)?;
     write_atomic(&dir.join("evidence.tsv"), &format!("{INDEX}\n.\t{seal}\n"))?;
-    Ok((report, seal))
+    Ok((archive.report, seal))
 }
 
-fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, String> {
+pub struct ArchivedRun {
+    pub directory: PathBuf,
+    pub revision: String,
+    pub report: Report,
+}
+
+fn replay(
+    expected: Option<Vec<Specification>>,
+    dir: &Path,
+    seal: &str,
+) -> Result<ArchivedRun, String> {
     let path = dir.join("sources.tsv");
     let sources = contents(&path)?;
     if digest(sources.as_bytes()) != seal {
@@ -204,9 +214,21 @@ fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, S
             return Err("duplicate run source".into());
         }
     }
-    if files.remove("specs.tsv").as_deref() != Some(design::export(&specs)?.as_bytes()) {
-        return Err("archived specifications differ from the current design baseline".into());
-    }
+    let snapshot = files
+        .remove("specs.tsv")
+        .ok_or("missing archived specifications")?;
+    let specs = match expected {
+        Some(specs) if snapshot == design::export(&specs)?.as_bytes() => specs,
+        Some(_) => {
+            return Err("archived specifications differ from the current design baseline".into())
+        }
+        None => rows(
+            &dir.join("specs.tsv"),
+            std::str::from_utf8(&snapshot).map_err(|e| e.to_string())?,
+            Some(design::SPEC_HEADER),
+            |f| Ok(design::from_fields(f)),
+        )?,
+    };
     let revision = files.remove("revision.txt").ok_or("missing run revision")?;
     let revision = std::str::from_utf8(&revision).map_err(|e| e.to_string())?;
     let recorded_binding = match files.remove("binding.txt") {
@@ -241,10 +263,21 @@ fn replay(specs: Vec<Specification>, dir: &Path, seal: &str) -> Result<Report, S
     {
         return Err(format!("evidence bound to pending spec {}", entry.spec.id));
     }
-    Ok(report)
+    Ok(ArchivedRun {
+        directory: dir.to_owned(),
+        revision: revision.to_owned(),
+        report,
+    })
 }
 
 pub fn review(specs: Vec<Specification>, evidence: &Path) -> Result<Report, String> {
+    Ok(review_archive(Some(specs), evidence)?.report)
+}
+
+pub fn review_archive(
+    specs: Option<Vec<Specification>>,
+    evidence: &Path,
+) -> Result<ArchivedRun, String> {
     let entries = rows(evidence, &contents(evidence)?, Some(INDEX), |[run, seal]| {
         Ok((run.to_owned(), seal.to_owned()))
     })?;

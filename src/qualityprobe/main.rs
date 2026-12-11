@@ -1,3 +1,4 @@
+mod inspect;
 mod runtime;
 
 use coverage::application::assess;
@@ -14,8 +15,10 @@ qualityprobe-cli version | --version | -V
 qualityprobe-cli capabilities [--format table|json]
 qualityprobe-cli specs export DESIGN [--output FILE]
 qualityprobe-cli specs check DESIGN SPECS.tsv
+qualityprobe-cli specs trace DESIGN SOURCE_ROOT TRACE.tsv
 qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ... --revision BUILD_ID] [--binding single|shared] [--artifacts DIR]
-qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET [--artifacts DIR]
+qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET [--preserve SPEC_ID ...] [--artifacts DIR]
+qualityprobe-cli inspect BEFORE_DESIGN DESIGN --revision BUILD_ID [--evidence EVIDENCE.tsv] [--decisions DECISIONS.tsv]
 qualityprobe-cli coverage --design DESIGN [--artifacts DIR]
 qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN]
 Exit 0: complete, 1: missing or failing tests, 2: invalid input or command error.";
@@ -143,6 +146,7 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             Ok(0)
         }
         [cmd, rest @ ..] if cmd == "capabilities" => runtime::capabilities(rest, out),
+        [cmd, rest @ ..] if cmd == "inspect" => inspect::run(rest, out),
         [help] if help == "--help" || help == "-h" => {
             writeln!(out, "{USAGE}").map_err(|e| e.to_string())?;
             Ok(0)
@@ -156,6 +160,17 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             }
             Ok(0)
         }
+        [cmd, op, design, root, trace] if cmd == "specs" && op == "trace" => {
+            let specs = design::load(Path::new(design))?;
+            let count = coverage::trace::check(&specs, Path::new(root), Path::new(trace))?;
+            writeln!(
+                out,
+                "Source references matched: {count} rows, {} specifications",
+                specs.len()
+            )
+            .map_err(|e| e.to_string())?;
+            Ok(0)
+        }
         [cmd, op, design, specs] if cmd == "specs" && op == "check" => {
             let path = std::path::absolute(specs).map_err(|e| e.to_string())?;
             let specs = read_specs(&path, Some(Path::new(design)))
@@ -165,16 +180,27 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             Ok(0)
         }
         [cmd, id, design, test, before, after, rest @ ..] if cmd == "challenge" => {
-            let artifacts = match rest {
-                [] => Path::new(WORKSPACE),
-                [flag, path] if flag == "--artifacts" && !path.is_empty() => Path::new(path),
-                _ => return Err(USAGE.into()),
-            };
+            let mut artifacts = None;
+            let mut preserve = Vec::new();
+            for pair in rest.chunks(2) {
+                match pair {
+                    [flag, path]
+                        if flag == "--artifacts" && artifacts.is_none() && !path.is_empty() =>
+                    {
+                        artifacts = Some(Path::new(path));
+                    }
+                    [flag, spec] if flag == "--preserve" && !spec.is_empty() => {
+                        preserve.push(spec.to_str().ok_or("specification ID must be UTF-8")?);
+                    }
+                    _ => return Err(USAGE.into()),
+                }
+            }
             let id = id.to_str().ok_or("specification ID must be UTF-8")?;
             let pair = challenge::run(
-                artifacts,
+                artifacts.unwrap_or_else(|| Path::new(WORKSPACE)),
                 design::load(Path::new(design))?,
                 id,
+                &preserve,
                 Path::new(test),
                 Path::new(before),
                 Path::new(after),
@@ -190,7 +216,8 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                 }
             )
             .map_err(|e| e.to_string())?;
-            for (phase, entry) in [("before", &pair.before), ("after", &pair.after)] {
+            let (changed_before, changed_after) = pair.target();
+            for (phase, entry) in [("before", changed_before), ("after", changed_after)] {
                 writeln!(
                     out,
                     "{phase}\t{:?}\t{}",
@@ -202,7 +229,28 @@ fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
                     writeln!(out, "  {}\t{case}", outcome.name()).map_err(|e| e.to_string())?;
                 }
             }
-            Ok(u8::from(!distinguished))
+            let mut success = distinguished;
+            for (before, after, passed) in pair.preserved() {
+                writeln!(
+                    out,
+                    "{}\t{}\tbefore={:?}\tafter={:?}",
+                    if passed { "PRESERVED" } else { "NOT_PRESERVED" },
+                    before.spec.id,
+                    before.status(),
+                    after.status()
+                )
+                .map_err(|e| e.to_string())?;
+                if !passed {
+                    for (phase, entry) in [("before", before), ("after", after)] {
+                        for (case, outcome) in &entry.assertions {
+                            writeln!(out, "  {phase}\t{}\t{case}", outcome.name())
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                }
+                success &= passed;
+            }
+            Ok(u8::from(!success))
         }
         [cmd, args @ ..] if cmd == "verify" || cmd == "coverage" => {
             let verify = cmd == "verify";

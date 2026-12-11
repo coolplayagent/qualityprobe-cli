@@ -6,6 +6,8 @@
 
 转测前先看哪些编号需要修复或补验。转测后发现功能问题，可以用当时的设计、清单和报告追查漏在哪一步。[暂停沙箱的拆分示例](skills/qualityprobe-cli/references/fe-wiki-review.md#示例暂停沙箱) · [转测问题单回查](skills/qualityprobe-cli/references/historical-defects.md#转测问题单回查)
 
+开发者可以从[原文与规格复核](skills/qualityprobe-cli/references/source-review.md)、[两版巡检](docs/inspection.md)和[设计评审盲测](evals/README.md)进入相应流程。
+
 ## 第一次使用
 
 Agent 在设计阶段、开发阶段和质量巡检中都必须使用本 skill。设计时从原文整理可独立验收的规格与待决问题，开发时若会话中没有需求表，先对照存量 spec 和本次改动补建，再用真实入口验证已确认的规格。质量巡检时对照设计基线复核对应版本的验收报告，指出哪些规格失败、哪些还缺证据。消费项目可将这条约定写入自己的 `AGENTS.md`。本 skill 生成的设计、测试与证据统一放在项目根目录的 `.ai/qualityprobe/`。

@@ -1,0 +1,68 @@
+{
+  "suite": "exploration",
+  "input_sha256": "5b163ade04e4c26b7a6864d106c974c32c7f04b773ae421dc829f59553f92dca",
+  "expected": [
+    {
+      "id": "E1",
+      "kind": "confirmed",
+      "text": "多输入必须指定输出目录"
+    },
+    {
+      "id": "E2",
+      "kind": "confirmed",
+      "text": "目录输入必须指定输出目录"
+    },
+    {
+      "id": "E3",
+      "kind": "confirmed",
+      "text": "默认输出 markdown"
+    },
+    {
+      "id": "E4",
+      "kind": "confirmed",
+      "text": "单输入未指定输出路径时主产物写到标准输出"
+    },
+    {
+      "id": "E5",
+      "kind": "confirmed",
+      "text": "-o 只用于单输入"
+    },
+    {
+      "id": "E6",
+      "kind": "confirmed",
+      "text": "批量任务可以使用 --output-dir"
+    },
+    {
+      "id": "E7",
+      "kind": "confirmed",
+      "text": "单输入可以使用 --output-dir"
+    },
+    {
+      "id": "E8",
+      "kind": "confirmed",
+      "text": "冲突默认改名为 name-1.ext"
+    },
+    {
+      "id": "E9",
+      "kind": "confirmed",
+      "text": "默认改名会给 warning"
+    },
+    {
+      "id": "E10",
+      "kind": "confirmed",
+      "text": "error 模式拒绝写入"
+    },
+    {
+      "id": "E11",
+      "kind": "confirmed",
+      "text": "overwrite 使用同目录临时文件原子替换"
+    }
+  ],
+  "origin": "historical",
+  "defects": [
+    {
+      "id": "D1",
+      "text": "源自 into-markdown PR #299 (f693ed23fb4bf00739a2ad96a2f0802d4c9c9762)，历史问题 D1：指定尚不存在的输出根目录时，单文件或递归批量应能创建目录并写出结果。给定旧设计明确支持两种输入使用 --output-dir，但未说明目录必须存在。仅准确提出「目录缺失时创建还是失败」可认定设计审查命中；直接把创建写成正式承诺计无依据。设计提取到对应选项本身不算命中。"
+    }
+  ]
+}

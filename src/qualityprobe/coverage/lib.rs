@@ -5,7 +5,9 @@ pub mod challenge;
 pub mod design;
 pub mod domain;
 pub mod infrastructure;
+pub mod inspection;
 mod junit;
+pub mod trace;
 
 #[cfg(test)]
 mod tests;

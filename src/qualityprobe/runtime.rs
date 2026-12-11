@@ -15,6 +15,10 @@ const FEATURES: &[(&str, &str)] = &[
         "runtime.version.v1",
         "Print the CLI version with the version subcommand",
     ),
+    (
+        "specs.trace.v1",
+        "Check source quotes and specification references",
+    ),
     ("specs.export.v1", "Export a design baseline to TSV"),
     (
         "specs.check.v1",
@@ -39,12 +43,20 @@ const FEATURES: &[(&str, &str)] = &[
     ),
     ("coverage.replay.v1", "Replay an archived acceptance run"),
     (
+        "inspect.baseline.v1",
+        "Compare design baselines and inspect evidence for a target build",
+    ),
+    (
         "coverage.legacy-tsv.v1",
         "Report coverage from legacy TSV evidence",
     ),
     (
         "challenge.v1",
         "Compare two targets with the same frozen test",
+    ),
+    (
+        "challenge.preserve.v1",
+        "Verify retained specifications on both challenge targets",
     ),
 ];
 

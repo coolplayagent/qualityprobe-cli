@@ -1,0 +1,13 @@
+source	anchor	quote	disposition	target
+input.md	L4	多输入和目录输入必须指定 `--output-dir`。	confirmed	OUT-01
+input.md	L4	多输入和目录输入必须指定 `--output-dir`。	confirmed	OUT-02
+input.md	L7	`--emit` 默认 `markdown`。	confirmed	OUT-03
+input.md	L8	单输入未指定输出路径时，主产物写入 stdout。`-o` 仅用于单输入，	confirmed	OUT-04
+input.md	L8	单输入未指定输出路径时，主产物写入 stdout。`-o` 仅用于单输入，	confirmed	OUT-05
+input.md	L9	`--output-dir` 用于批量，也可用于单输入。	confirmed	OUT-06
+input.md	L9	`--output-dir` 用于批量，也可用于单输入。	confirmed	OUT-07
+input.md	L10	文件冲突默认改名为 `name-1.ext` 并发出 warning；`error` 拒绝写入，	confirmed	OUT-08
+input.md	L10	文件冲突默认改名为 `name-1.ext` 并发出 warning；`error` 拒绝写入，	confirmed	OUT-09
+input.md	L10	文件冲突默认改名为 `name-1.ext` 并发出 warning；`error` 拒绝写入，	confirmed	OUT-10
+input.md	L11	`overwrite` 通过同目录临时文件原子替换。	confirmed	OUT-11
+input.md	L11	`overwrite` 通过同目录临时文件原子替换。	confirmed	OUT-12

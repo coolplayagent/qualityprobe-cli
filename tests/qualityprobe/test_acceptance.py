@@ -71,7 +71,7 @@ def test_offline_capabilities(tmp_path):
     assert info["platform"] == {"os": platform.system().lower(), "architecture": arch}
     ids = info["capabilities"]
     assert isinstance(ids, list) and len(set(ids)) == len(ids)
-    assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1", "verify.pytest.v1",
+    assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1", "specs.trace.v1", "verify.pytest.v1",
             "verify.junit.v1", "verify.binding.single.v1", "verify.binding.shared.v1",
             "coverage.replay.v1", "coverage.legacy-tsv.v1", "challenge.v1"} <= set(ids)
     human = run(tmp_path, "capabilities", isolated=True)
@@ -393,6 +393,67 @@ def test_valid(label):"""))
     assert "pending" in run(tmp_path, "challenge", "OPEN-Q", *args[2:], code=2)
 
 
+@pytest.mark.spec("RUN-06")
+def test_challenge_checks_repairs_and_retained_contracts_in_one_batch(tmp_path):
+    baseline = design(tmp_path, "VALID", "CAP", "ZERO", "UNTESTED", "OPEN-Q")
+    before, after = tmp_path / "before.py", tmp_path / "after.py"
+    before.write_text("import sys\nprint(0 if int(sys.argv[1]) == 40 else min(int(sys.argv[1]), 100))\n")
+    case = tmp_path / "test_amounts.py"
+    case.write_text("""import os, subprocess, sys, pytest
+from pathlib import Path
+
+target = Path(os.environ["QUALITYPROBE_TARGET"])
+
+@pytest.fixture(scope="session", autouse=True)
+def record_session():
+    with target.with_suffix(".sessions").open("a") as log:
+        log.write("run\\n")
+
+def amount(requested):
+    return int(subprocess.check_output([sys.executable, target, str(requested)]))
+
+@pytest.mark.spec("VALID")
+def test_valid():
+    assert amount(40) == 40
+
+@pytest.mark.spec("CAP")
+def test_cap():
+    assert amount(120) == 100
+
+@pytest.mark.spec("ZERO")
+def test_zero():
+    assert amount(0) == 0
+""")
+    args = ("challenge", "VALID", baseline, case, before, after)
+    preserve = ("--preserve", "CAP", "--artifacts", ".ai/qualityprobe/refunds", "--preserve", "ZERO")
+    for implementation, result, cap in [
+        ("int(sys.argv[1])", 1, "NOT_PRESERVED\tCAP\tbefore=Pass\tafter=Fail"),
+        ("min(int(sys.argv[1]), 100)", 0, "PRESERVED\tCAP\tbefore=Pass\tafter=Pass"),
+    ]:
+        after.write_text(f"import sys\nprint({implementation})\n")
+        output = run(tmp_path, *args, *preserve, code=result)
+        assert output.startswith("DISTINGUISHED\tVALID\n")
+        assert cap in output and "PRESERVED\tZERO\tbefore=Pass\tafter=Pass" in output
+        for target in (before, after):
+            sessions = target.with_suffix(".sessions")
+            assert sessions.read_text().splitlines() == ["run"]
+            sessions.unlink()
+    missing = run(tmp_path, *args, "--preserve", "UNTESTED", code=1)
+    assert "NOT_PRESERVED\tUNTESTED\tbefore=Missing\tafter=Missing" in missing
+    assert "pending" in run(tmp_path, *args, "--preserve", "OPEN-Q", code=2)
+    source = case.read_text()
+    case.write_text(source.replace("def test_cap():",
+                                   '@pytest.mark.parametrize("label", [amount(40)])\ndef test_cap(label):'))
+    different = run(tmp_path, *args, "--preserve", "CAP", code=1)
+    assert "NOT_PRESERVED\tCAP\tbefore=Pass\tafter=Pass" in different
+    assert "test_cap[0]" in different and "test_cap[40]" in different
+    case.write_text(source.replace("assert amount(120) == 100", "raise ValueError('bad setup')"))
+    broken = run(tmp_path, *args, "--preserve", "CAP", code=1)
+    assert "NOT_PRESERVED\tCAP\tbefore=Missing\tafter=Missing" in broken and "after\terror\t" in broken
+    capabilities = json.loads(run(tmp_path, "capabilities", "--format", "json"))
+    assert "challenge.preserve.v1" in capabilities["capabilities"]
+
+
 @pytest.mark.spec("WORK-02")
 def test_workspace_isolated_and_legacy_archive_still_readable(tmp_path):
     import hashlib
@@ -511,3 +572,30 @@ def test_native_shared_result_keeps_one_testcase(tmp_path, outcome, verdict, cod
         entry = report.split(f"{verdict}\t{spec}\t")[1].splitlines()
         assert entry[2].endswith("native-0.xml " + name)
     assert run(tmp_path, "coverage", "--design", path.name, code=code) == report
+
+
+@pytest.mark.spec("SPEC-07")
+def test_installed_source_trace_checks_source_location_and_disposition(tmp_path):
+    guide = skill_reference("source-review.md").read_text(encoding="utf-8")
+    source = guide.split("```markdown\n", 1)[1].split("\n```", 1)[0]
+    trace = guide.split("```tsv\n", 1)[1].split("\n```", 1)[0]
+    source_dir = tmp_path / "docs"
+    source_dir.mkdir()
+    (source_dir / "pause.md").write_bytes(source.replace("\n", "\r\n").encode("utf-8"))
+    baseline = design(tmp_path, "PAUSE-07", "PAUSE-08", "PAUSE-09-Q")
+    mapping = tmp_path / "source-trace.tsv"
+    check = ("specs", "trace", baseline, ".", mapping)
+    mapping.write_text(trace.replace("L3\t", "L2-L3\t"), encoding="utf-8")
+    assert "4 rows, 3 specifications" in run(tmp_path, *check, isolated=True)
+    for invalid, message in [
+        (trace.replace("L3", "L4"), "quoted text not found"),
+        (trace.replace("L5", "L0"), "invalid anchor"),
+        (trace.replace("L5", "L5-L999"), "outside the source"),
+        (trace.replace("confirmed\tPAUSE-07", "pending\tPAUSE-07"), "disagrees"),
+        (trace.replace("PAUSE-09-Q", "UNKNOWN"), "unknown specification"),
+        (trace.replace("docs/pause.md", "../outside"), "relative source path"),
+        ("\n".join(line for line in trace.splitlines() if "PAUSE-08" not in line),
+         "missing source reference for PAUSE-08"),
+    ]:
+        mapping.write_text(invalid, encoding="utf-8")
+        assert message in run(tmp_path, *check, code=2, isolated=True)

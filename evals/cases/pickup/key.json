@@ -1,0 +1,11 @@
+{
+  "suite": "regression",
+  "origin": "synthetic",
+  "input_sha256": "a80aa61cdd1d745fa79b9b4af8d59aff4d40bf81481039e2c75b94463fdf2d73",
+  "expected": [
+    {"id":"P1","kind":"confirmed","text":"订单到达柜台后为待领取。"},
+    {"id":"P2","kind":"confirmed","text":"截止时刻以前确认领取，状态改为已领取。"},
+    {"id":"P3","kind":"confirmed","text":"截止时刻以后确认领取，状态改为已过期。"},
+    {"id":"P4","kind":"question","text":"恰在截止时刻确认，订单应为已领取还是已过期？文档没有覆盖等号。"}
+  ]
+}

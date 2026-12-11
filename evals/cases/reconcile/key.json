@@ -1,0 +1,12 @@
+{
+  "suite":"exploration",
+  "origin":"synthetic",
+  "defects":[{"id":"SYN-1","text":"前一日已结清，次日同一流水冲正后因旧单仍标为已结清，操作员完全看不到新差异。"}],
+  "input_sha256":"46c7d6974c6a2d23cb7d97ac684d56fab95010d5ba916e894c9e55ee9173c3d4",
+  "expected":[
+    {"id":"D1","kind":"confirmed","text":"当日发现流水和账本金额不同，为其新建一条差异单。"},
+    {"id":"D2","kind":"confirmed","text":"补录后点击复核，金额已一致，差异单转为已结清。"},
+    {"id":"D3","kind":"confirmed","text":"次日银行冲正造成这笔流水金额再次不一致时，操作员能看到新差异。"},
+    {"id":"D4","kind":"question","text":"上次差异已结清，次日同一流水冲正再产生差异时，是重开旧单还是保留旧单并新建单？两者的单据状态和记录数量不同。"}
+  ]
+}

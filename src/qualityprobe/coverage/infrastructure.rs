@@ -31,7 +31,7 @@ pub(crate) fn rows<T, const N: usize>(
     path: &Path,
     text: &str,
     header: Option<&str>,
-    parse: impl Fn([&str; N]) -> Result<T, String>,
+    mut parse: impl FnMut([&str; N]) -> Result<T, String>,
 ) -> Result<Vec<T>, String> {
     let mut lines = text
         .lines()

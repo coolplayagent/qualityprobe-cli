@@ -12,6 +12,8 @@ qualityprobe-cli 有两个入口。开发者可以直接运行预编译 CLI，�
 
 定位时优先搜索项目和子模块中的 `codespec/`、`openspec/`、`specs/`。若给出了云捷 FE 编号，或云捷项目的设计只在设计桌面，可以通过已配置的 `cdo` 读取并核对原文。支持独立会话的宿主只向定位 agent 传必要输入，其余宿主由当前 agent 执行同一份指引。
 
+普通设计的独立复核者先读原文，再与派生表和逐行摘录核对。通过 `specs trace` 可以复核摘录、行号、编号和处理状态。评审者负责发现遗漏的承诺、没有依据的承诺和业务歧义。[来源复核约定](../skills/qualityprobe-cli/references/source-review.md)
+
 ## CLI 怎样得到结论
 
 ```mermaid
