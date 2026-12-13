@@ -1,8 +1,10 @@
 //! Extract declared requirements from their authoritative Markdown documents.
 use crate::domain::{Source, Specification};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use std::collections::BTreeMap;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 pub const SPEC_HEADER: &str = "spec_id\tsource_doc\tsection\tmodule\tdescription";
@@ -37,7 +39,12 @@ pub fn from_fields([id, document, section, module, description]: [&str; 5]) -> S
 pub fn export(specs: &[Specification]) -> Result<String, String> {
     let mut output = format!("{SPEC_HEADER}\n");
     for spec in specs {
-        output.push_str(&fields(spec)?.join("\t"));
+        let [id, document, section, module, description] = fields(spec)?;
+        for field in [id, document, section, module] {
+            output.push_str(field);
+            output.push('\t');
+        }
+        output.push_str(description);
         output.push('\n');
     }
     Ok(output)
@@ -97,12 +104,12 @@ pub fn load(root: &Path) -> Result<Vec<Specification>, String> {
             root.display()
         ));
     }
-    index(&specs)?;
+    unique(&specs)?;
     Ok(specs)
 }
 
-fn index(specs: &[Specification]) -> Result<BTreeMap<&str, &Specification>, String> {
-    let mut by_id = BTreeMap::new();
+fn unique(specs: &[Specification]) -> Result<(), String> {
+    let mut by_id = HashMap::with_capacity(specs.len());
     for s in specs {
         if let Some(other) = by_id.insert(s.id.as_str(), s) {
             return Err(format!(
@@ -111,12 +118,17 @@ fn index(specs: &[Specification]) -> Result<BTreeMap<&str, &Specification>, Stri
             ));
         }
     }
-    Ok(by_id)
+    Ok(())
 }
 
 pub fn check(expected: &[Specification], actual: &[Specification]) -> Result<(), String> {
-    let expected = index(expected)?;
-    let actual = index(actual)?;
+    unique(expected)?;
+    if expected == actual {
+        return Ok(());
+    }
+    unique(actual)?;
+    let expected: BTreeMap<_, _> = expected.iter().map(|s| (s.id.as_str(), s)).collect();
+    let actual: BTreeMap<_, _> = actual.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut differences = Vec::new();
     for (id, original) in &expected {
         match actual.get(id) {
@@ -146,15 +158,18 @@ pub fn check(expected: &[Specification], actual: &[Specification]) -> Result<(),
 
 // Preserve source wording and inline Markdown. Only a pipe escaped as \|
 // changes representation when converting a GFM table cell to TSV.
-fn cells(line: &str) -> Vec<String> {
+fn cells(line: &str) -> Vec<Cow<'_, str>> {
+    let line = line.trim();
+    let body = line.strip_prefix('|').unwrap_or(line);
+    if !body.contains("\\|") {
+        return body
+            .split_terminator('|')
+            .map(|s| Cow::Borrowed(s.trim()))
+            .collect();
+    }
     let mut fields = Vec::new();
     let mut field = String::new();
-    let mut chars = line
-        .trim()
-        .strip_prefix('|')
-        .unwrap_or(line.trim())
-        .chars()
-        .peekable();
+    let mut chars = body.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             '\\' if chars.peek() == Some(&'|') => {
@@ -162,16 +177,21 @@ fn cells(line: &str) -> Vec<String> {
                 field.push('|');
             }
             '|' => {
-                fields.push(field.trim().to_owned());
+                fields.push(Cow::Owned(field.trim().to_owned()));
                 field.clear();
             }
             _ => field.push(c),
         }
     }
     if !field.is_empty() || !line.trim_end().ends_with('|') {
-        fields.push(field.trim().to_owned());
+        fields.push(Cow::Owned(field.trim().to_owned()));
     }
     fields
+}
+
+fn has_requirements_header(table: &str) -> bool {
+    let header = cells(table.lines().next().unwrap_or_default());
+    header == ["ID", "Module", "Description"] || header == ["编号", "模块", "功能描述"]
 }
 
 fn read_table(
@@ -183,16 +203,13 @@ fn read_table(
     if section.is_empty() {
         return Err("requirements table needs a Markdown section heading".into());
     }
-    let mut lines = table.lines();
-    let header = cells(lines.next().unwrap_or_default());
-    if header != ["编号", "模块", "功能描述"] && header != ["ID", "Module", "Description"] {
+    if !has_requirements_header(table) {
         return Err(format!(
-            "{section}: expected table columns 编号 | 模块 | 功能描述"
+            "{section}: expected table columns ID | Module | Description"
         ));
     }
-    lines.next(); // Markdown separator, recognized by the GFM parser.
     let before = specs.len();
-    for line in lines {
+    for line in table.lines().skip(2) {
         let row = cells(line);
         let [id, module, description] = row.as_slice() else {
             return Err(format!("{section}: expected three cells in {line:?}"));
@@ -227,6 +244,10 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
     let mut headings: Vec<(usize, String)> = Vec::new();
     let mut events = Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter();
     let mut marked = false;
+    // Count only the new prefix since the last diagnostic. Empty Wiki headings
+    // can number in the thousands in a single exported document.
+    let (mut offset, mut line) = (0, 1usize);
+    let mut warnings = io::BufWriter::new(io::stderr());
     while let Some((event, range)) = events.next() {
         if marked {
             match event {
@@ -256,10 +277,18 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
                     }
                     let title = title.trim();
                     if title.is_empty() || title.chars().any(char::is_control) {
-                        let line = text[..range.start].bytes().filter(|b| *b == b'\n').count() + 1;
+                        line += text[offset..range.start]
+                            .bytes()
+                            .filter(|b| *b == b'\n')
+                            .count();
+                        offset = range.start;
                         let raw = text[range].trim_end_matches('\n');
                         if title.is_empty() {
-                            eprintln!("{doc}:{line}: warning: skipped empty section title {raw:?}");
+                            writeln!(
+                                warnings,
+                                "{doc}:{line}: warning: skipped empty section title {raw:?}"
+                            )
+                            .map_err(|e| e.to_string())?;
                             continue;
                         }
                         return Err(format!("line {line}: invalid section title {raw:?}"));
@@ -268,21 +297,16 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
                     headings.push((level as usize, title.to_owned()));
                 }
                 Event::Html(t) if t.trim() == MARKER => marked = true,
-                Event::Start(Tag::Table(_)) => {
-                    let header = cells(text[range].lines().next().unwrap_or_default());
-                    if header == ["编号", "模块", "功能描述"]
-                        || header == ["ID", "Module", "Description"]
-                    {
-                        return Err(
-                            "requirements table is missing its qualityprobe:requirements marker"
-                                .into(),
-                        );
-                    }
+                Event::Start(Tag::Table(_)) if has_requirements_header(&text[range]) => {
+                    return Err(
+                        "requirements table is missing its qualityprobe:requirements marker".into(),
+                    );
                 }
                 _ => (),
             }
         }
     }
+    warnings.flush().map_err(|e| e.to_string())?;
     if marked {
         return Err("requirements marker has no table".into());
     }
@@ -321,11 +345,27 @@ mod tests {
     }
 
     #[test]
+    fn accept_both_header_languages_and_explain_invalid_headers_in_english() {
+        let english = format!("# Export\n{TABLE}");
+        let chinese = english.replace("ID | Module | Description", "编号 | 模块 | 功能描述");
+        assert_eq!(
+            parse_document("spec.md", &english).unwrap(),
+            parse_document("spec.md", &chinese).unwrap()
+        );
+        assert!(parse_document("spec.md", &chinese.replace(MARKER, ""))
+            .unwrap_err()
+            .contains("missing its qualityprobe:requirements marker"));
+        assert_eq!(
+            parse_document("spec.md", &english.replace("Module", "Unknown")).unwrap_err(),
+            "Export: expected table columns ID | Module | Description"
+        );
+    }
+
+    #[test]
     fn reject_malformed_or_undeclared_requirements() {
         for text in [
             TABLE.to_owned(),
             format!("# Section\n{}", TABLE.replace(MARKER, "")),
-            format!("# Section\n{}", TABLE.replace("Module", "Unknown")),
             format!("# Section\n{}", TABLE.replace(" | ledger |", " |  |")),
             format!(
                 "# Section\n{}",

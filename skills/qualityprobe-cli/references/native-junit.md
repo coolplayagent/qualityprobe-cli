@@ -1,12 +1,14 @@
-# 复用原生测试报告
+# Import a native test report
 
-项目用原有框架运行测试，在具名 testcase 上关联一个 `spec_id`。同一场景验证独立行为时，在测试框架里产生分别具名、各自有断言结果的 testcase。默认模式遇到一个结果绑定不同编号会给出用例名并返回 2。一个原生用例同时断言多条规格时可使用共享绑定。包内 CLI 直接解析 UTF-8 XML。仅导入原生报告时无需 Python。框架生成的 XML 可按[Java、GoogleTest、Rust、Node.js 接入配方](native-frameworks.md)绑定规格；GoConvey 的逐块结果按 [Go 配方](go-test.md)转换。
+Run the project's tests in their own framework. Bind a named testcase to one `spec_id`. When a scenario has independently testable outcomes, emit separate named cases with individual assertions. By default, a result bound to different IDs triggers a diagnostic naming the case and exit 2. Use [shared bindings](#one-native-case-checks-multiple-requirements) when one native test actually asserts several requirements.
+
+The packaged CLI reads UTF-8 XML directly. Native import alone needs no Python. See the [Java, GoogleTest, Rust, and Node.js recipes](native-frameworks.md) for existing XML or the [Go and GoConvey recipe](go-test.md) for individual blocks.
 
 ```sh
 "$probe" verify --design "$design" --junit report.xml --revision "$build_id"
 ```
 
-`--revision` 来自本次实际部署或构建的版本标识。生成报告的测试任务在 suite 上记录同一标识，并记录**执行前完整收集的用例数**（包含未绑定和跳过的用例）。从受信任的完整 CI 任务取得这两个值。复核能检查报告自洽、版本匹配和归档完整性，报告提供方对其记录的构建及收集范围负责。
+Set `--revision` to the build or deployment under test. The reporting job must record that same identifier and the **full count collected before execution** on the suite, including skipped and unbound tests. Obtain both from a trusted, complete CI job. The CLI checks internal consistency, the revision match, and archive integrity. The producer is responsible for the accuracy of the build and collection records.
 
 ```xml
 <testsuite name="ledger" tests="1" failures="0" errors="0" skipped="0">
@@ -20,16 +22,20 @@
 </testsuite>
 ```
 
-可在外层 suite 或各子 suite 写收集数量和版本。若原生框架只生成 XML 而不支持 suite 属性，由 CI 把独立采集的数量与被测版本写入。缺少收集记录时保留未验证状态。不要从事后 XML 行数回填预期数量。
+Put the count and revision on the enclosing suite or on each child suite. If the framework cannot write suite properties, use CI to attach the independently collected count and build. When the collection record is missing, report the gap. Never infer the expected count from the finished XML.
 
-`--junit` 可重复。默认 Python 验收目录存在时，两种来源共同计入同一批。case 的 `failure` 表示业务断言失败，`error` 表示执行异常，`skipped` 表示跳过。明确声明零个断言的成功用例按缺少验证处理。未绑定用例参与完整性计数。只有带正式规格编号的用例参与覆盖统计。
+Repeat `--junit` for multiple files. If the default Python acceptance directory exists, both sources contribute to the same batch. A `failure` records a failed business assertion, an `error` records an execution problem, and `skipped` records a skip. A successful case that explicitly declares zero assertions counts as missing verification. Unbound tests contribute to the completeness check. Only tests bound to confirmed requirements contribute to coverage.
 
-## 一个原生用例验证多条规格
+On direct import, a testcase with a `result` attribute and no outcome child must specify `completed`, `pass`, `passed`, `success`, or `successful`, ignoring ASCII case. A standalone `skipped`, `suppressed`, `failed`, or any other ambiguous value yields exit 2 and leaves the previous index intact. Check the source report for truncation and supply outcome elements according to the framework's actual semantics. The [binding recipe](native-frameworks.md) handles disabled GoogleTest cases.
 
-同一个 GetSandbox 测试断言状态码、超时和网络配置时，在原有 testcase 内写入三个属性。套件的 `tests` 和 `qualityprobe.collected` 都只计这一个用例。
+The suite count checks the consistency of a single report. A [required case plan](case-plan.md) can also identify missing shards and substituted cases across reports. The collection list used by the binding script and the cross-run plan used by `verify --case-plan` have different column formats.
+
+## One native case checks multiple requirements
+
+When a GetSandbox test asserts the response status, timeout, and network configuration together, put all three properties on the original case. Count it once in both `tests` and `qualityprobe.collected`.
 
 ```xml
-<testcase name="TestE2bGetSandbox/成功获取sandbox返回200">
+<testcase name="TestE2bGetSandbox/returns_200_with_expected_configuration">
   <properties>
     <property name="spec_id" value="STATUS"/>
     <property name="spec_id" value="TIMEOUT"/>
@@ -38,7 +44,7 @@
 </testcase>
 ```
 
-将该 testcase 放入带有收集数量和版本的 suite，用以下命令导入。三条规格引用同一个用例。用例通过时三项均通过，出现 `<failure/>` 时三项均失败。离线复核从归档读取绑定模式。
+Place this case in a suite with the collection count and revision. All three IDs share the outcome. A pass satisfies all three, and a `<failure/>` fails all three. Offline replay reads the binding mode from the archive.
 
 ```sh
 "$probe" verify --binding shared --design "$design" --junit report.xml --revision "$build_id"

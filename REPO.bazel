@@ -1,0 +1,2 @@
+# Consumer workspaces can contain unpacked projects with their own BUILD files.
+ignore_directories([".ai/qualityprobe"])

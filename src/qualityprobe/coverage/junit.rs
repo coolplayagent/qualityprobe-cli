@@ -1,7 +1,9 @@
 //! Read complete, version-bound JUnit suites. Suite totals alone cannot establish a case result.
-use crate::domain::{Binding, Evidence, Outcome};
+use crate::application::Assessment;
+use crate::domain::{Binding, Outcome};
+use crate::plan::Reconciliation;
 use roxmltree::{Document, Node};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 fn named(node: Node, tag: &str) -> bool {
     node.is_element() && node.tag_name().name() == tag
@@ -38,7 +40,7 @@ struct Counts {
 }
 
 struct CaseEvidence<'a> {
-    ids: BTreeSet<&'a str>,
+    ids: Vec<&'a str>,
     outcome: Outcome,
     call_passed: bool,
     incomplete: Vec<Outcome>,
@@ -142,6 +144,19 @@ impl<'a> Import<'a> {
         {
             return Err(format!("{name}: ambiguous JUnit status"));
         }
+        // A missing child cannot turn a skipped, disabled or failed case green.
+        // In GoogleTest, "completed" describes execution even for a <failure/>.
+        if let Some(result) = case.attribute("result") {
+            if outcome == Outcome::Pass
+                && !["completed", "pass", "passed", "success", "successful"]
+                    .iter()
+                    .any(|value| value.eq_ignore_ascii_case(result))
+            {
+                return Err(format!(
+                    "{name}: ambiguous JUnit result {result:?} without a result element"
+                ));
+            }
+        }
         let assertions = case
             .attribute("assertions")
             .map(str::parse::<usize>)
@@ -152,7 +167,9 @@ impl<'a> Import<'a> {
         } else {
             outcome
         };
-        let ids: BTreeSet<_> = properties(case, "spec_id").into_iter().collect();
+        let mut ids = properties(case, "spec_id");
+        ids.sort_unstable();
+        ids.dedup();
         if self.binding == Binding::Single && ids.len() > 1 {
             return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; use verify --binding shared for a shared result (see skill references/native-junit.md), or split into separately named cases"));
         }
@@ -188,47 +205,76 @@ impl<'a> Import<'a> {
         Ok(outcome)
     }
 
-    fn into_evidence(self) -> Vec<Evidence> {
+    fn record(
+        self,
+        cases: &mut Reconciliation<'_>,
+        assessment: &mut Assessment,
+    ) -> Result<(), String> {
+        let runner = if self.source == "pytest.xml" {
+            "pytest"
+        } else {
+            "junit"
+        };
         // Keep existing reports byte-for-byte stable when their labels are unambiguous.
+        // No collision is possible for classless node IDs or components that
+        // never contain the delimiter. Avoid a second string per case there.
         let mut labels = HashSet::new();
-        let ambiguous = self
-            .cases
-            .keys()
-            .any(|(class, name)| !labels.insert(display_name(class, name)));
-        let mut evidence = Vec::new();
+        let ambiguous = self.cases.keys().any(|(class, _)| !class.is_empty())
+            && self
+                .cases
+                .keys()
+                .any(|(class, name)| class.contains(':') || name.contains(':'))
+            && self
+                .cases
+                .keys()
+                .any(|(class, name)| !labels.insert(display_name(class, name)));
+        drop(labels);
         for ((class, name), case) in self.cases {
+            let source = self.source;
             let label = if ambiguous {
-                format!("({class:?}, {name:?})")
+                format!("{source} ({class:?}, {name:?})")
+            } else if class.is_empty() {
+                format!("{source} {name}")
             } else {
-                display_name(class, name)
+                format!("{source} {class}::{name}")
             };
-            for id in case.ids {
-                let mut push = |outcome, suffix| {
-                    evidence.push(Evidence {
-                        spec_id: id.to_owned(),
-                        outcome,
-                        assertion: format!("{} {label}{suffix}", self.source),
-                    })
-                };
-                push(case.outcome, "");
-                if case.call_passed {
-                    push(Outcome::Pass, " [call]");
-                }
-                for &outcome in &case.incomplete {
-                    push(outcome, " [incomplete]");
+            if let [id] = case.ids.as_slice() {
+                cases.observe(id, runner, class, name);
+                record_outcomes(assessment, id, label, &case)?;
+            } else {
+                for id in &case.ids {
+                    cases.observe(id, runner, class, name);
+                    record_outcomes(assessment, id, label.clone(), &case)?;
                 }
             }
         }
-        evidence
+        Ok(())
     }
 }
 
-pub fn evidence(
+fn record_outcomes(
+    assessment: &mut Assessment,
+    id: &str,
+    label: String,
+    case: &CaseEvidence<'_>,
+) -> Result<(), String> {
+    if case.call_passed {
+        assessment.record(id, format!("{label} [call]"), Outcome::Pass)?;
+    }
+    for &outcome in &case.incomplete {
+        assessment.record(id, format!("{label} [incomplete]"), outcome)?;
+    }
+    assessment.record(id, label, case.outcome)
+}
+
+pub(crate) fn import(
     xml: &str,
     revision: &str,
     source: &str,
     binding: Binding,
-) -> Result<Vec<Evidence>, String> {
+    cases: &mut Reconciliation<'_>,
+    assessment: &mut Assessment,
+) -> Result<(), String> {
     let doc = Document::parse(xml).map_err(|e| format!("invalid JUnit XML: {e}"))?;
     let root = doc.root_element();
     if !named(root, "testsuite") && !named(root, "testsuites") {
@@ -245,5 +291,5 @@ pub fn evidence(
     if !import.has_receipt {
         return Err("JUnit report lacks a version-bound collection receipt".into());
     }
-    Ok(import.into_evidence())
+    import.record(cases, assessment)
 }

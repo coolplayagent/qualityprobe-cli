@@ -1,27 +1,27 @@
-# 用历史缺陷检验审查与断言
+# Check reviews and assertions against historical defects
 
-## 转测问题单回查
+## Investigate a defect found after handoff
 
-从最近已转测的一个功能开始。拿当时版本的需求设计、`specs.tsv`、验收报告和具名用例，与转测问题单逐条核对触发条件和实际业务后果。每条记录问题单、设计章节、规格编号或漏项、当时的结果、要补的动作。
+Choose a recently handed-off feature. Compare the original design, `specs.tsv`, acceptance report, and named tests with each defect ticket's triggering condition and user-visible consequence. For every ticket, record the design section, requirement ID or omission, original result, and corrective action.
 
-| 当时的证据 | 该改哪里 |
+| Evidence at handoff | Corrective action |
 |---|---|
-| 原文明确了承诺，清单漏掉该结果 | 在对应章节补编号或拆开合写的结果，再导出清单。 |
-| 有对应编号，报告已是 FAIL 或 MISSING | 转测前把编号交给开发者。FAIL 修复后复验；MISSING 查清跳过、执行异常或缺少断言的原因并补验。 |
-| 对应编号为 PASS，问题单能复现相反行为 | 检查用例的输入和实际断言，补能暴露错误结果的用例；有前后版本时用同一断言复验。 |
-| 当时的原文允许两种不同结果，或没有规定预期 | 写出能区分两者的输入，交需求方裁决，确认后再纳入验收。 |
+| The source promises an outcome missing from the inventory. | Add an ID under the correct section or split combined outcomes, then export again. |
+| The ID was already `FAIL` or `MISSING`. | Flag it for the developer before handoff. Retest failures after the fix. For gaps, investigate skips, execution errors, or absent assertions and collect the missing evidence. |
+| The ID was `PASS` but the ticket reproduces the opposite behavior. | Review the inputs and actual comparisons. Add a test that exposes the fault. Run the same assertion on both builds when available. |
+| The source allowed two outcomes or gave no expectation. | Supply an input that distinguishes the alternatives and ask the requirement owner to decide before including the outcome in acceptance. |
 
-缺少当时的清单或报告就注明缺哪份材料，保留未判定。按漏出的原因改提取或断言。若问题单反复指向同一组条件组合或状态转换，再为该功能列决策表或检查状态转移。
+Name any missing historical inventory or report and leave the conclusion open. Adjust extraction or assertions according to the cause. If tickets repeatedly involve the same condition combinations or state changes, build a decision table or review the transitions for that feature.
 
-## 验证改进效果
+## Measure the improvement
 
-选一个没有参与规则提炼的功能，保留修复前设计、只读的两个本地实现文件以及历史问题单。审查者只收到当时的设计。需要衡量 skill 的增益时，让普通评审组和 skill 组独立工作，使用相同的模型、输入和时间预算。所有本次生成的材料存入 `.ai/qualityprobe/`。
+Choose a feature that played no part in developing the rules. Retain the pre-fix design, two read-only local implementations, and historical tickets. Give reviewers only the original design. To measure the skill's contribution, use independent groups with and without the skill under the same model, input, and time budget. Keep all generated materials under `.ai/qualityprobe/`.
 
-1. **揭盲前**，分别记录候选问题、原文位置、可区分的业务结果和复核耗时。把已经确认的行为交给断言作者。冻结候选和测试文件，记录版本或摘要。设计无法决定的预期继续列为待定。
-2. **揭盲后**，让掌握问题单的人逐项判断候选是否指出同一触发条件和用户可见后果。分别报告命中的独立历史缺陷数 / 历史缺陷总数、重复追问、经裁决无关的追问、待裁决数和人工分钟数。新发现且有效的问题单列。保留两组原始记录。
-3. **检验已确认的断言**，用同一份测试检查两个版本。下面的例子约定待测 Python 程序接收实付金额和申请金额，输出实际退款金额。测试只从 `QUALITYPROBE_TARGET` 取得入口，预期独立来自规格。在每次运行中重置数据。固定依赖、输入和属性测试随机配置，确认失败日志对应问题单中的业务行为。
+1. **Before revealing tickets**, record candidate issues, source locations, distinguishing business outcomes, and review time separately for each group. Give the confirmed behaviors to the test author. Freeze the candidates and test files and record revisions or digests. Keep unresolved expectations pending.
+2. **After revealing tickets**, have the ticket holder check whether each candidate identifies the same trigger and user-visible consequence. Report distinct historical defects found over all historical defects, duplicate questions, questions judged irrelevant, unresolved questions, and human review minutes. Report valid new findings separately. Preserve the raw records for both groups.
+3. **Test the confirmed expectations** on both versions with the same file. In the example below, a Python program accepts the paid and requested amounts and prints the amount actually refunded. Select the entry point solely through `QUALITYPROBE_TARGET`. Obtain expected values independently from the specification. Reset data between runs. Hold dependencies, inputs, and property-test randomization settings constant. Check that any failure in the log corresponds to the ticket's business behavior.
 
-`.ai/qualityprobe/tests/test_valid_refund.py` 可以写成：
+Save this example as `.ai/qualityprobe/tests/test_valid_refund.py`.
 
 ```python
 import os
@@ -44,12 +44,16 @@ def test_valid_request_returns_requested_amount():
     .ai/qualityprobe/tests/test_valid_refund.py /path/to/before.py /path/to/after.py
 ```
 
-两个目标可以是本地程序或脚本，测试应按其真实接口调用。CLI 复制单个自包含的测试文件，两次都运行同一副本，并记录两个目标文件的 SHA-256。测试中使用已安装的客户端或绝对路径访问共享资源。服务、数据库、导入的包及其他外部依赖由实验方固定。测试不能按目标文件名、版本或摘要选择断言。
+Both targets may be local executables or scripts. Invoke their real interface. The CLI copies one self-contained test file, runs the same copy twice, and records the SHA-256 of each target. Use installed clients or absolute paths for shared resources. Pin services, databases, imported packages, and other external dependencies. Never branch the assertions on target name, version, or digest.
 
-目标规格在旧版至少一个具名断言失败、其余均有业务结论，新版相同用例全部通过，退出 0 并报告 `DISTINGUISHED`。两边全绿、被跳过、运行异常记为用例错误或用例集合不同，退出 1。收集失败、输入无效或两个文件内容相同，退出 2。修复涉及既有行为时，用 [`--preserve` 指定保留项](change-baseline.md#修复前后分别要看到什么)，两侧相同具名用例均通过才算保持。任何保留项不满足条件，完整实验退出 1。每个完整实验的 `before/` 和 `after/` 都有独立归档；屏幕列出路径。例：将 `run` 指向其中一侧，用同一份设计重放。
+- Exit 0 with `DISTINGUISHED` requires at least one named business failure on the old build, business outcomes for every other target case, and the same cases passing on the new build.
+- Exit 1 covers passes on both sides, skipped cases, case execution errors, or a case set mismatch. If the change touches existing behavior, [use `--preserve`](change-baseline.md#expectations-for-both-builds). All matching named cases for each preserved ID must pass on both sides. Any unmet preservation condition makes a complete experiment exit 1.
+- Exit 2 indicates a collection failure, invalid input, or identical target file contents.
+
+Every complete experiment has separate `before/` and `after/` archives. The CLI prints their paths. Set `run` to either side and replay it with the same design.
 
 ```sh
 "$probe" coverage "$run/specs.tsv" "$run/evidence.tsv" --design .ai/qualityprobe/design
 ```
 
-按“旧版失败且新版通过的已确认缺陷数 / 尝试复现的已确认缺陷数”汇报，并保留失败输入和验收耗时。仅有合成错误实现时，把结果标为变异实验。一次实验说明这些断言在本次条件下的辨别能力，跨项目收益需要独立样本。
+Report confirmed defects that failed before and passed after over all confirmed defects attempted. Keep the failing inputs and acceptance time. Label synthetic faults as mutation experiments. A comparison measures these assertions under the tested conditions. Broader claims need independent samples.

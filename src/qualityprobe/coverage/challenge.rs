@@ -1,7 +1,7 @@
 //! Run one frozen acceptance test against two locally supplied implementations.
-use crate::audit::{capture, digest, RunInputs};
+use crate::audit::{capture, RunInputs};
 use crate::domain::{Binding, Entry, Outcome, Report, Specification, Status};
-use sha2::{Digest, Sha256};
+use crate::infrastructure::{digest, file_digest};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -35,10 +35,11 @@ impl Comparison {
         before.status() == Status::Fail
             && after.status() == Status::Pass
             && before.assertions.len() == after.assertions.len()
-            && before.assertions.iter().all(|(name, outcome)| {
-                matches!(outcome, Outcome::Fail | Outcome::Pass)
-                    && after.assertions.contains(&(name.clone(), Outcome::Pass))
-            })
+            && before.assertions.iter().zip(&after.assertions).all(
+                |((name, outcome), (new_name, _))| {
+                    name == new_name && matches!(outcome, Outcome::Fail | Outcome::Pass)
+                },
+            )
     }
 }
 
@@ -46,10 +47,7 @@ fn fingerprint(path: &Path) -> Result<String, String> {
     if !path.is_file() {
         return Err(format!("expected a target file: {}", path.display()));
     }
-    let mut file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut hash = Sha256::new();
-    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
-    Ok(format!("{:x}", hash.finalize()))
+    file_digest(path)
 }
 
 pub fn run(
@@ -115,6 +113,7 @@ pub fn run(
             revision,
             binding: Binding::Single,
             target: Some(target),
+            case_plan: None,
         };
         let (report, _) = capture(specs.clone(), &dir, &inputs)?;
         if fingerprint(target)? != revision || fingerprint(&frozen)? != test_digest {

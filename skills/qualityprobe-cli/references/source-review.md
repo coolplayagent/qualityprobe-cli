@@ -1,46 +1,66 @@
-# 从原文反查需求表
+# Review requirements against their sources
 
-在普通设计的真实章节、接口字段、流程图、时序图和工单中逐段找出承诺。云捷 FE 可沿用[全文审查](fe-wiki-review.md)的九章覆盖表导航。为本轮固定来源版本，保留可重读的原文。原文在项目中时可用项目根目录作为 `source_root`；外部文档使用本次产物目录中的只读导出副本。图中的约束可用逐字标签和经核对的文字转录，定位中注明原图文件、图号和分支。缺页或图不可读时记录缺件，保留该处尚未完成复核的结论。
+Read the actual sections, interface tables, flow diagrams, sequence diagrams, and tickets. For CloudDevOps, use the [nine-chapter review](fe-wiki-review.md) as a guide. Freeze the revision and retain the readable source. Use the project root as `source_root` for project documents, or a directory of read-only exports for external sources. For diagrams, preserve exact labels or verified transcripts and identify the original file, figure, and branch. Record missing pages and unreadable figures as incomplete evidence.
 
-## 产物模板
+## Build the source map
 
-在 `$artifacts/source-trace.tsv` 使用 UTF-8 和制表符。每行填写来源根下的相对文件路径、从 1 起算的行号（`L3` 或含端点的 `L3-L5`）、在所指行范围内出现的逐字摘录、处理方式和去向。章节名与图号写入派生设计。一个句子承诺两个可独立失败的结果时，用两行回指同一摘录。例如，设冻结的 `docs/pause.md` 正文如下。
+Use a UTF-8, tab-separated `$artifacts/source-trace.tsv`. Each row contains a path relative to the source root, a one-based line or inclusive range such as `L3` or `L3-L5`, a verbatim excerpt on a cited line, a disposition, and a target. Keep headings and figure numbers in the derived design. Preserve original wording in citations regardless of language.
+
+For example, the following frozen `docs/pause.md` contains two independently testable outcomes on one line.
 
 ```markdown
-# 暂停沙箱
-## 故障处理
-AG 已暂停且 DB 更新失败时，仍返回 204，AG 保持暂停状态。
-## 重试
-支持自动重试。
-## 范围
-本期不涉及通知设置。
+# Pause a sandbox
+## Failure handling
+If the agent is paused and the database update fails, return 204 and keep the agent paused.
+## Retries
+Automatic retries are supported.
+## Scope
+Notification settings are out of scope for this release.
 ```
 
 ```tsv
 source	anchor	quote	disposition	target
-docs/pause.md	L3	AG 已暂停且 DB 更新失败时，仍返回 204，AG 保持暂停状态。	confirmed	PAUSE-07
-docs/pause.md	L3	AG 已暂停且 DB 更新失败时，仍返回 204，AG 保持暂停状态。	confirmed	PAUSE-08
-docs/pause.md	L5	支持自动重试。	pending	PAUSE-09-Q
-docs/pause.md	L7	本期不涉及通知设置。	excluded	作者明确将通知设置排除在本次范围外
+docs/pause.md	L3	If the agent is paused and the database update fails, return 204 and keep the agent paused.	confirmed	PAUSE-07
+docs/pause.md	L3	If the agent is paused and the database update fails, return 204 and keep the agent paused.	confirmed	PAUSE-08
+docs/pause.md	L5	Automatic retries are supported.	pending	PAUSE-09-Q
+docs/pause.md	L7	Notification settings are out of scope for this release.	excluded	The author excludes notification settings from this release.
 ```
 
-`confirmed` 关联一个正式编号，`pending` 关联一个待裁决编号，`excluded` 填写该段在本次范围内不产生规格的具体理由。正文与工单共同定义同一编号时各写一行。相同前置条件、不同结果分别映射。摘录只承担可定位的证据，规格描述可以忠实改写。将同一业务问题下的相互冲突的摘录关联到同一个候选编号，在候选说明中列出两个位置、区分输入、两个预期及要裁决的问题。
+Use `confirmed` with a confirmed ID, `pending` with an unresolved ID, or `excluded` with a concrete reason. If a ticket and a design jointly define one ID, add a row for each source. Give separate outcomes separate rows even when they have the same precondition. Descriptions may paraphrase faithfully. Link conflicting quotations to one pending ID and provide both locations, a distinguishing input, competing outcomes, and the decision needed.
 
-将 `design` 设为本次需求表文件或目录，`source_root` 设为上述来源根目录，执行：
+Set `design` to the file or directory containing the table. Run the check from the consumer project root.
 
 ```sh
 "$probe" specs trace "$design" "$source_root" "$artifacts/source-trace.tsv"
 ```
 
-核对失败时按诊断修正或补充真实依据，再次运行。CLI 校验摘录、去向、编号状态以及每个编号的来路。某句完全没有登记，或某条规格擅自扩大了摘录的含义，都需要内文对读。将同版原文交给[原文复核者](../agents/source-reviewer.md)，汇总仍有分歧的条目和原始位置，再交需求方裁决。
+Follow diagnostics to repair missing or incorrect references and rerun. The CLI checks quotes, dispositions, ID status, and a source for each ID. An [independent reviewer](../agents/source-reviewer.md) must still check for omitted sentences and claims that exceed the evidence. Send unresolved differences with their locations to the owner.
 
-## 暂停场景的四个判例
+## Review the pause example
 
-原文为「AG 已暂停且 DB 更新失败时，仍返回 204，AG 保持暂停状态」。以下是四次独立复核。
-
-| 派生表或附加原文 | 复核结论 |
+| Derived requirement or new evidence | Judgment |
 |---|---|
-| 两个编号分别写「上述条件下 HTTP 响应码为 204」和「从 AG 状态入口读取仍为暂停」并保留上述相同触发条件 | 接受这两个等价改写。检查语义及可观察结果，保留原编号。 |
-| 只登记返回 204 | 指出遗漏「AG 保持暂停状态」，从同一原文补一条正式规格，并单独验收终态。 |
-| 派生表另写「三秒内必须保持暂停」 | 指出原文未给三秒，退回这条额外约束。原文已明确的暂停终态仍可验收。只有确有歧义且不同解释影响业务结果时才建候选。 |
-| 「故障处理」写「返回 204」，同版「接口错误表」写明 AG 已暂停且 DB 更新失败时「返回 500」 | 回指两处原文并合并为一个待决问题：在 AG 已暂停、DB 写失败的同一请求下，调用方应收到 204 还是 500？裁决前将响应码记为 PENDING；终态已有独立依据，可继续验收。 |
+| Two IDs under the same failure condition specify HTTP 204 and a paused state observed through a status query. | Accept the faithful paraphrases and keep both IDs. |
+| Only the 204 response is listed. | Add a confirmed requirement for the paused final state and test it separately. |
+| The table adds a three-second deadline. | Remove the unsupported deadline. Keep the documented final state. Ask a question only if there is a real ambiguity affecting behavior. |
+| The error table for the same revision and trigger requires 500, while the failure section requires 204. | Cite both and ask which response the caller should receive. Keep the response pending. The independent state requirement can still be verified. |
+
+## Pin the reviewed sources
+
+An added outcome after a quoted sentence may leave every citation valid. When `specs.trace-lock.v1` is available, pin the sources after reviewing their meaning for the same revision. This is useful across handoffs or Wiki changes. Choose a new path for each review. An existing lock is never overwritten.
+
+```sh
+trace="$artifacts/source-trace.tsv"
+lock="$artifacts/source-lock.tsv"
+"$probe" specs trace "$design" "$source_root" "$trace" --write-lock "$lock"
+```
+
+Before testing, auditing, or reusing an old mapping, check the saved record.
+
+```sh
+"$probe" specs trace "$design" "$source_root" "$trace" --check-lock "$lock"
+```
+
+Both modes validate the citations first. The lock covers the complete exported specification TSV, the mapping, and every referenced document in full, including sources used only for pending or excluded rows. SHA-256 covers the original mapping and source bytes, so line-ending changes count. A mismatch exits 2, identifies changed material, and leaves the old lock intact. Reread additions and edits even if quotes still match. Revisit affected IDs, decisions, and required cases before creating a new lock.
+
+Only mapped sources are covered. Check the source inventory for new documents, diagrams, or previously missed commitments. Keep the revision, copies, and lock together. Digests detect drift. They cannot authenticate authors or prove that a review occurred.

@@ -102,6 +102,29 @@ class DesignEvalTest(unittest.TestCase):
         self.assertEqual(delta["confirmed_hit"]["delta"], 2)
         self.assertIsNone(delta["review_minutes"]["delta"])
 
+    def test_review_cannot_replace_the_material_that_was_judged(self):
+        review = self.review()
+        for field in ("kind", "source", "answer"):
+            altered = copy.deepcopy(review)
+            altered["rows"][0][field] = "different"
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "frozen answer"):
+                ev.score(self.frozen, self.key, altered)
+        for field in ("reference", "known_defects"):
+            altered = copy.deepcopy(review)
+            altered[field][0]["text"] = "different"
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "frozen key"):
+                ev.score(self.frozen, self.key, altered)
+        # Sorting the review for the domain reviewer preserves the identities.
+        review["reference"].reverse()
+        review["rows"].reverse()
+        self.assertEqual(ev.score(self.frozen, self.key, review)["metrics"]["confirmed_hit"], 1)
+
+    def test_duplicate_json_fields_do_not_silently_override_decisions(self):
+        review = self.args.output.parent / "review.json"
+        review.write_text('{"rows":[{"verdict":"unsupported","verdict":"match"}]}', encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate JSON field: verdict"):
+            ev.read(review)
+
 
 if __name__ == "__main__":
     unittest.main()

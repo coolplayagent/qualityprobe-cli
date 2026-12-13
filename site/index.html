@@ -19,7 +19,7 @@
   <small>@TAG@ · Linux 与 Windows · x86_64 / ARM64</small>
   <h1>qualityprobe-cli</h1>
   <p>从项目的功能设计生成规格清单，运行 Python 验收或复用原生 JUnit 报告，按需求章节查看规格通过率、触达率和缺失项。</p>
-  <nav><a class="button" href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-@TAG@.tar.gz">下载 skill 包</a>
+  <nav><a class="button" href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-@TAG@.tar.gz">下载英文 skill 包</a>
        <a href="https://github.com/@REPO@/releases/tag/@TAG@">版本与校验和</a></nav>
   <h2>在自己的项目中使用</h2>
   <p>将 skill 包解压到 <code>~/.codex/skills/</code>。Linux 按 CPU 架构将 <code>probe</code> 设为安装目录内 <code>assets/linux-x86_64/qualityprobe-cli</code> 或 <code>assets/linux-aarch64/qualityprobe-cli</code> 的绝对路径。Windows 从 <code>assets/windows-x86_64/</code> 或 <code>assets/windows-aarch64/</code> 运行 <code>qualityprobe-cli.exe</code>。以下为 Linux 用法，<code>design</code> 指向当前项目的 Markdown 设计源。</p>
@@ -27,7 +27,8 @@
 # 在 .ai/qualityprobe/tests/ 中用 @pytest.mark.spec("编号") 标记验收测试
 "$probe" verify --design "$design"
 "$probe" coverage --design "$design"</code></pre>
-  <p>最新证据位于 <code>.ai/qualityprobe/evidence.tsv</code>。规格快照、原始测试报告和运行日志按批次保存在 <code>.ai/qualityprobe/runs/</code>。</p>
+  <p><code>verify</code> 退出 0 或 1 时复核本批结果，退出 2 时先排查错误，顶层索引可能仍指向旧批次。保存 <code>Run evidence</code> 给出的相对路径，可在 <code>.ai/qualityprobe/</code> 下找到本批固定索引。</p>
+  <p>验收前可用 <code>--case-plan</code> 指定必测用例。即使同一规格的其他用例通过，缺席项也会单独列出。<a href="https://github.com/@REPO@/blob/@TAG@/docs/guardrails.md">查看必测清单示例</a></p>
   <h2>复核本次发布</h2>
   <nav><a href="report.txt">逐条验收报告</a>
        <a href="https://github.com/@REPO@/releases/download/@TAG@/qualityprobe-cli-acceptance-@TAG@.tar.gz">下载设计与证据</a>

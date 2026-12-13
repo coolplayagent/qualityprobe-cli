@@ -1,5 +1,6 @@
 use crate::design::{self, SPEC_HEADER};
 use crate::domain::{Evidence, Outcome, Specification};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -7,8 +8,27 @@ use std::path::Path;
 /// Paths are relative to the consumer project root.
 pub const WORKSPACE: &str = ".ai/qualityprobe";
 
+pub(crate) fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+pub(crate) fn file_digest(path: &Path) -> Result<String, String> {
+    let mut file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut file, &mut hash).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
 /// Only replace the destination after all bytes have been written.
 pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
+    save_atomic(path, text, true)
+}
+
+pub(crate) fn create_atomic(path: &Path, text: &str) -> Result<(), String> {
+    save_atomic(path, text, false)
+}
+
+fn save_atomic(path: &Path, text: &str, replace: bool) -> Result<(), String> {
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -17,7 +37,11 @@ pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
         fs::create_dir_all(parent)?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(text.as_bytes())?;
-        file.persist(path)?;
+        if replace {
+            file.persist(path)?;
+        } else {
+            file.persist_noclobber(path)?;
+        }
         Ok(())
     };
     save().map_err(|e| format!("{}: {e}", path.display()))
@@ -27,11 +51,20 @@ pub(crate) fn contents(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub(crate) fn rows<T, const N: usize>(
+pub(crate) fn rows<'a, T, const N: usize>(
     path: &Path,
-    text: &str,
+    text: &'a str,
     header: Option<&str>,
-    mut parse: impl FnMut([&str; N]) -> Result<T, String>,
+    mut parse: impl FnMut([&'a str; N]) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    numbered_rows(path, text, header, |_, fields| parse(fields))
+}
+
+pub(crate) fn numbered_rows<'a, T, const N: usize>(
+    path: &Path,
+    text: &'a str,
+    header: Option<&str>,
+    mut parse: impl FnMut(usize, [&'a str; N]) -> Result<T, String>,
 ) -> Result<Vec<T>, String> {
     let mut lines = text
         .lines()
@@ -55,16 +88,12 @@ pub(crate) fn rows<T, const N: usize>(
                 ));
             }
             let invalid = || format!("{}: expected {N} nonempty tab-separated fields", location());
-            let fields: [&str; N] = line
-                .split('\t')
-                .map(str::trim)
-                .collect::<Vec<_>>()
-                .try_into()
-                .map_err(|_| invalid())?;
-            if fields.contains(&"") {
+            let mut values = line.split('\t').map(str::trim);
+            let fields = std::array::from_fn(|_| values.next().unwrap_or_default());
+            if values.next().is_some() || fields.contains(&"") {
                 return Err(invalid());
             }
-            parse(fields).map_err(|error| format!("{}: {error}", location()))
+            parse(index + 1, fields).map_err(|error| format!("{}: {error}", location()))
         })
         .collect()
 }
@@ -72,14 +101,20 @@ pub(crate) fn rows<T, const N: usize>(
 pub fn read_specs(path: &Path, design_path: Option<&Path>) -> Result<Vec<Specification>, String> {
     let text = contents(path)?;
     if text.lines().find(|l| !l.is_empty()) == Some(SPEC_HEADER) {
-        let specs = rows(path, &text, Some(SPEC_HEADER), |f| {
-            Ok(design::from_fields(f))
-        })?;
         let default = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        design::check(&design::load(design_path.unwrap_or(default))?, &specs)?;
+        let expected = design::load(design_path.unwrap_or(default))?;
+        // The common case is byte-identical to our canonical export. Fall back
+        // to the row parser for CRLF, reordering and detailed drift diagnostics.
+        if text == design::export(&expected)? {
+            return Ok(expected);
+        }
+        let specs = rows(path, &text, Some(SPEC_HEADER), |f| {
+            Ok(design::from_fields(f))
+        })?;
+        design::check(&expected, &specs)?;
         return Ok(specs);
     }
     if design_path.is_some() {

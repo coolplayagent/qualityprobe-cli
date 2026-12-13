@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from test_acceptance import design, run, skill_reference
+from test_acceptance import NATIVE, batch, design, run, skill_reference
 
 DATA = Path(__file__).with_name("data") / "native"
 # The expected behaviors come from the source tests, not from the report counters.
@@ -105,3 +105,31 @@ def test_combined_reports_require_a_complete_unique_plan(tmp_path):
         proc = bind(tmp_path, reports, plan, output)
         assert proc.returncode == 2 and error in proc.stderr
         assert output.read_bytes() == previous
+
+
+@pytest.mark.spec("NATIVE-03")
+def test_incomplete_native_results_never_count_as_passes(tmp_path):
+    source = design(tmp_path, "A")
+    xml = tmp_path / "suite.xml"
+    command = ["verify", "--design", source, "--junit", xml, "--revision", "build1"]
+    xml.write_text(NATIVE, encoding="utf-8")
+    assert "PASS\tA" in run(tmp_path, *command)
+    for good in ("completed", "passed", "PASS", "success", "Successful"):
+        xml.write_text(NATIVE.replace("<testcase ", f'<testcase result="{good}" '), encoding="utf-8")
+        assert "PASS\tA" in run(tmp_path, *command)
+    stored = batch(tmp_path)
+    for bad in ("skipped", "suppressed", "failed", "unknown", ""):
+        xml.write_text(NATIVE.replace("<testcase ", f'<testcase status="run" result="{bad}" '),
+                       encoding="utf-8")
+        diagnostic = run(tmp_path, *command, code=2)
+        assert "receipt" in diagnostic and "result" in diagnostic
+        assert batch(tmp_path) == stored
+    assert "PASS\tA" in run(tmp_path, "coverage", "--design", source)
+    for attribute, node, status in [("skipped", "skipped", "MISSING"),
+                                    ("suppressed", "skipped", "MISSING"),
+                                    ("completed", "failure", "FAIL"), ("failed", "failure", "FAIL")]:
+        document = NATIVE.replace("<testcase ", f'<testcase result="{attribute}" ')
+        xml.write_text(document.replace("</testcase>", f"<{node}/></testcase>"), encoding="utf-8")
+        live = run(tmp_path, *command, code=1)
+        assert f"{status}\tA" in live
+        assert run(tmp_path, "coverage", "--design", source, code=1) == live

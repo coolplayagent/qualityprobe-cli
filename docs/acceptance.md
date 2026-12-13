@@ -27,22 +27,26 @@ probe="$work/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 python3 -m venv "$work/venv"
 export QUALITYPROBE_PYTHON="$work/venv/bin/python"
 "$QUALITYPROBE_PYTHON" -m pip install pytest hypothesis
-export QUALITYPROBE_CLI="$probe"
-
-mkdir -p "$work/consumer/docs" "$work/consumer/.ai/qualityprobe"
+mkdir -p "$work/consumer/docs" "$work/consumer/tests" "$work/consumer/packaging"
 cp -R docs/specs "$work/consumer/docs/"
-cp -R tests/qualityprobe "$work/consumer/.ai/qualityprobe/tests"
+cp -R tests/qualityprobe "$work/consumer/tests/"
+cp packaging/verify_skill.sh "$work/consumer/packaging/"
 cd "$work/consumer"
 
-"$probe" specs export docs/specs --output .ai/qualityprobe/specs.tsv
-"$probe" specs check docs/specs .ai/qualityprobe/specs.tsv
-"$probe" verify --design docs/specs > .ai/qualityprobe/live.txt
-"$probe" coverage --design docs/specs > .ai/qualityprobe/replay.txt
-cmp .ai/qualityprobe/live.txt .ai/qualityprobe/replay.txt
-head -n 2 .ai/qualityprobe/live.txt
+build_id="local-$(sha256sum "$probe" | cut -d ' ' -f 1)"
+bash packaging/verify_skill.sh "$probe" "$build_id"
 ```
 
-`verify` 和 `coverage` 都应返回 0，`cmp` 应确认两个报告逐字相同。当前基线有 32 条已确认规格，预期为 `Coverage: 32/32`、`Reach: 32/32`。SPEC-07 验证原文引用，RUN-06 对照修复行为和保留行为，AUD-02、AUD-03 验证两版巡检。skill 自身的设计提取另用独立样本评估。[设计评审盲测](design-review-pilot.md)
+[验收脚本](../packaging/verify_skill.sh)会设定 `QUALITYPROBE_CLI`，执行 `specs export`、`specs check` 和带清单的 `verify`。它从本次诊断中取出[固定批次索引](coverage.md#按固定批次索引复核)，对照 `coverage` 的退出码和完整报告，用 `inspect` 核对同版设计、构建标识和必测范围。最后核对顶层指针仍指向这批结果。当前基线预期 `Coverage: 53/53`、`Reach: 53/53` 和 `Required bindings present: 65/65`。同版巡检只证明本批与给定输入匹配，版本变化需另用[两份设计](inspection.md)检查。
+
+仓库自验使用[审定的清单](../tests/qualityprobe/case-plan.tsv)。保留 `tests/qualityprobe/` 这一相对路径，它是这里的 pytest 用例身份的一部分。新增、改名或移除具名用例时，逐项复核原有场景、参数和编号，说明被替代或取消的依据。可用下列命令检查增量，避免直接用实收清单改写审核结果。
+
+```sh
+"$probe" cases export .ai/qualityprobe/evidence.tsv --output .ai/qualityprobe/proposed.tsv
+diff -u tests/qualityprobe/case-plan.tsv .ai/qualityprobe/proposed.tsv
+```
+
+清单允许额外用例。检查删减时还要查看现场与回放里的 `absent`，导出会保留缺席义务。输入错误时先查标准错误和批次路径，旧索引可能仍在。[断言与用例护栏](guardrails.md) · [设计评审盲测](design-review-pilot.md) · [大批次对照](performance.md)
 
 SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。SPEC-06 从包内读取开发补表示例，核对存量约束、修复要求和待裁决行为的验收结果。[验收基线](specs/qualityprobe.spec.md)
 
@@ -52,22 +56,29 @@ PR 和推送到 main 的提交在 Linux 上运行 Bazel 测试，并从解压的
 
 | 阶段 | 验收内容 |
 |---|---|
-| 原生构建 | Linux 和 Windows 各在 x86_64、ARM64 runner 上构建 CLI。用两条规格的夹具导入原生报告并运行 Python 属性测试，预期两项指标均为 1/2，退出码为 1。这样能检查缺失项是否被保留。 |
-| 汇总打包 | 下载四个 runner 的产物，组装成只有 `qualityprobe-cli/` 一个顶层目录的 skill 包。检查每个原生文件的 CPU 架构、可执行权限和字节一致性，然后从解压目录运行项目自身的完整验收。 |
+| 原生构建 | Linux 和 Windows 各在 x86_64、ARM64 runner 上构建 CLI。用两条规格的夹具导入原生报告并运行 Python 属性测试，预期两项指标均为 1/2，两个必测绑定均已收到，退出码为 1。离线回放相同，问题视图保留缺失项。 |
+| 汇总打包 | 下载四个 runner 的产物，组装成只有 `qualityprobe-cli/` 一个顶层目录的 skill 包。检查解压后的 skill 文本，发现中文时指出文件和行号并停止发布。检查每个原生文件的 CPU 架构、可执行权限和字节一致性，然后从解压目录运行项目自身的完整验收。 |
 | 标签发布 | 将 skill 包、验收证据包和 `SHA256SUMS` 上传到同一 GitHub Release，再部署同版本的 Pages 报告。重试已有发布时，从已发布的证据包读取报告，保持页面与下载内容一致。 |
 
-维护者选定标签后，运行 `python3 packaging/set_release_version.py vX.Y.Z`，将示例标签换为实际版本。该命令一次更新 Cargo、Bazel、归档文件名和 `SKILL.md` 的 `metadata.version`。运行 `bazel test //...` 刷新 Bazel 锁文件，将变更提交到同一个版本提交，再为该提交打标签。
+维护者选定标签后，运行 `python3 packaging/set_release_version.py vX.Y.Z`，将示例标签换为实际版本。该命令一次更新 Cargo、Bazel、归档文件名和 `SKILL.md` 的 `metadata.version`。运行 `bazel test //...` 刷新 Bazel 锁文件。可在 `docs/releases/vX.Y.Z.md` 中提供该版本的发布说明，未提供时由 GitHub 自动生成。将变更提交到同一个版本提交，确认 main 上的检查通过后再为该提交打标签。
 
 `workflow_dispatch` 可预演构建与验收。推送 `vX.Y.Z` 标签触发正式发布。流水线检查标签与源码版本，并从打好的包内读取元信息，核对版本和四个平台的 `assets/` 目录。任一项不匹配都会在上传前报错。[发布工作流](../.github/workflows/release.yml) · [下载与报告](https://coolplayagent.github.io/qualityprobe-cli/)
 
 ## 离线复核已发布的证据
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.6.0` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
+从 v0.11.0 起，验收包附带审核用的 `tests/qualityprobe/case-plan.tsv` 与同版 `.ai/qualityprobe/inspection.txt`。复核时从对应提交或另存的审核记录取得独立清单，核对构建和固定批次，再逐字比较验收报告和巡检记录。
+
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.11.0` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
 
 ```sh
-tag=v0.6.0
+set -eu
+tag=v0.11.0
+repo=coolplayagent/qualityprobe-cli
 dist=$(mktemp -d)
-gh release download "$tag" --repo coolplayagent/qualityprobe-cli --dir "$dist" \
+sha=$(gh api "repos/$repo/commits/$tag" --jq .sha)
+gh api -H 'Accept: application/vnd.github.raw+json' \
+  "repos/$repo/contents/tests/qualityprobe/case-plan.tsv?ref=$sha" > "$dist/approved.tsv"
+gh release download "$tag" --repo "$repo" --dir "$dist" \
   --pattern "qualityprobe-cli-$tag.tar.gz" \
   --pattern "qualityprobe-cli-acceptance-$tag.tar.gz" --pattern SHA256SUMS
 cd "$dist"
@@ -77,6 +88,14 @@ tar -xzf "qualityprobe-cli-$tag.tar.gz"
 tar -xzf "qualityprobe-cli-acceptance-$tag.tar.gz" -C evidence
 probe="$dist/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"
 cd evidence
-"$probe" coverage --design docs/specs > replay.txt
-cmp .ai/report.txt replay.txt  # v0.6.0 的归档路径，当前源码生成 .ai/qualityprobe/report.txt
+work=.ai/qualityprobe
+run=$(awk -F '\t' 'NR == 2 {print $1}' "$work/evidence.tsv")
+evidence="$work/$run/evidence.tsv"
+cmp ../approved.tsv tests/qualityprobe/case-plan.tsv
+"$probe" coverage --design docs/specs --evidence "$evidence" > replay.txt
+cmp "$work/report.txt" replay.txt
+"$probe" inspect docs/specs docs/specs --revision "$sha" --evidence "$evidence" \
+  --case-plan ../approved.tsv > inspection.txt
+cmp "$work/inspection.txt" inspection.txt
+head -n 5 replay.txt
 ```

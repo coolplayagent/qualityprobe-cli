@@ -28,7 +28,7 @@ fn missing_and_conflicting_evidence_are_visible() {
         record("C", "c1", true),
     ];
     let report = assess(specs(&["C", "B", "A"]), evidence).unwrap();
-    assert_eq!(report.covered(), 1);
+    assert_eq!(report.totals().covered, 1);
     let states: Vec<_> = report
         .entries
         .iter()
@@ -66,5 +66,73 @@ proptest! {
         reordered.sort_by_key(|(selection, _)| selection.3);
         let repeated = reordered.into_iter().flat_map(|(_, evidence)| [evidence.clone(), evidence]).collect();
         prop_assert_eq!(assess(specs(&ids), repeated).unwrap(), expected);
+    }
+}
+
+// An independent model uses integer identities and set operations. In particular,
+// seeing a skipped binding discharges its receipt but never establishes reach.
+proptest! {
+    #[test]
+    fn reconcile_required_cases_against_a_set_model(
+        required in prop::collection::btree_set((0usize..3, 0usize..6), 1..12),
+        observed in prop::collection::vec((0usize..3, 0usize..6, 0usize..4), 0..32),
+    ) {
+        use super::plan::{CasePlan, Reconciliation};
+        use std::collections::BTreeSet;
+        let ids = ["A", "B", "C"];
+        // Include distinct raw identities with the same display label.
+        let cases = [
+            ("pytest", "", "x::y"), ("junit", "", "x::y"), ("junit", "x", "y"),
+            ("junit", "x::y", "z"), ("junit", "x", "y::z"), ("junit", "", " y "),
+        ];
+        let format_case = |key: usize| {
+            let (runner, class, name) = cases[key];
+            format!("{runner}\t{class}\t{name}")
+        };
+        let row = |&(i, key): &(usize, usize)| format!("{}\t{}", ids[i], format_case(key));
+        let specs = specs(&ids);
+        let source = format!("spec_id\trunner\tclassname\tname\n{}\n",
+            required.iter().map(row).collect::<Vec<_>>().join("\n"));
+        let plan = CasePlan::parse("plan.tsv".as_ref(), &source, &specs).unwrap();
+        let mut exported = CasePlan::default();
+        let mut check = Reconciliation::new(Some(plan), Some(&mut exported));
+        let mut evidence = Vec::new();
+        for &(i, key, kind) in &observed {
+            let (runner, class, name) = cases[key];
+            check.observe(ids[i], runner, class, name);
+            evidence.push(Evidence {
+                spec_id: ids[i].into(), assertion: format_case(key),
+                outcome: [Outcome::Pass, Outcome::Fail, Outcome::Ignored, Outcome::Error][kind],
+            });
+        }
+        let mut report = assess(specs, evidence).unwrap();
+        check.finish(&mut report);
+        let seen: BTreeSet<_> = observed.iter().map(|&(i, key, _)| (i, key)).collect();
+        prop_assert_eq!(report.required_bindings, Some((required.intersection(&seen).count(), required.len())));
+        let exported = exported.export().unwrap();
+        prop_assert_eq!(exported.lines().skip(1).map(String::from).collect::<BTreeSet<_>>(),
+            required.union(&seen).map(row).collect());
+        let mut passes = 0;
+        let mut reached = 0;
+        for (i, entry) in report.entries.iter().enumerate() {
+            let missing: BTreeSet<_> = required.difference(&seen)
+                .filter(|&&(id, _)| id == i).map(|&(_, key)| format_case(key)).collect();
+            prop_assert_eq!(entry.absent.as_slice(), missing.iter().cloned().collect::<Vec<_>>());
+            let outcomes: BTreeSet<_> = observed.iter().filter(|&&(id, _, _)| id == i)
+                .map(|&(_, _, kind)| kind).collect();
+            let expected = if outcomes.contains(&1) {
+                Status::Fail
+            } else if missing.is_empty() && outcomes == BTreeSet::from([0]) {
+                Status::Pass
+            } else {
+                Status::Missing
+            };
+            prop_assert_eq!(entry.status(), expected);
+            passes += usize::from(expected == Status::Pass);
+            reached += usize::from(outcomes.iter().any(|kind| *kind < 2));
+        }
+        let totals = report.totals();
+        prop_assert_eq!((totals.confirmed, totals.covered, totals.reached), (3, passes, reached));
+        prop_assert_eq!(totals.complete(), passes == 3);
     }
 }

@@ -1,64 +1,60 @@
 ---
 name: design-constraint-reviewer
-description: 把设计文档梳理成可验收的功能清单并生成 specs.tsv，再审查成对定义、终态再处理、周期任务改写和重复触发四类高危缺口，把缺口补进清单。在设计基线确认前、需求表尚未建立或不完整时使用。不要用于测试方法选择、断言编写或测试执行。
+description: Extract a testable requirements table from an incomplete design, export specs.tsv, and identify decisions that affect observable outcomes. Review paired definitions, terminal states, periodic updates, repeated triggers, and first writes. Leave test selection and execution to the acceptance agent.
 ---
 
-# 从设计文档到功能清单
+# Turn a design into an acceptance baseline
 
-把设计文档正文梳理成一份功能清单，每行是一条可以从外部观察、能独立验收的行为。已确认条目构成覆盖率分母。清单遗漏的行为不会出现在 CLI 的逐项报告中。
+Each confirmed row adds one observable behavior to the denominator. An omitted behavior can disappear from every CLI report. First produce a valid export, then look for gaps, then obtain decisions from the requirement owner.
 
-工作分三步，顺序不能换。先让 CLI 能从清单生成 `specs.tsv`，再找缺口，最后让需求方确认。
+## 1. Extract the commitments
 
-## 第一步：梳理功能清单
+When joining development without a table, [recover the baseline](../SKILL.md#recover-a-missing-requirements-table) from existing specifications, the request, and affected code. Hand over those references and keep behavior inferred only from the implementation pending.
 
-开发会话缺表时，先按[开发补表流程](../SKILL.md#需求表尚未建立时)对照存量 spec、本次要求和变更位置。交接时带上这些依据，保留仅由改动推得的候选行。
+Read goals, requirements, functional specifications, flow diagrams, states, interface fields, configuration tables, reliability rules, and performance criteria. Keep background, alternatives, and competitor analysis separate from commitments.
 
-通读设计文档。需求、Goals、功能规格、流程图、状态枚举、接口字段表、配置项表、可靠性表格、性能验收标准都要读；友商分析、替代方案、背景不产出条目。
+Build [source-trace.tsv](../references/source-review.md) across all sources. Each independent outcome needs a confirmed ID, a pending ID, or a justified exclusion. For CloudDevOps, complete the [chapter review](../references/fe-wiki-review.md) even when section 2.3 is empty or already has a table.
 
-所有来源按[原文反查模板](../references/source-review.md)建立 `source-trace.tsv`，每个可独立失败的结果都有正式编号、待裁决编号或具备依据的排除理由。云捷 FE 同时补齐[章节覆盖表](../references/fe-wiki-review.md)。第 2.3 节为空或已有需求表时都照此核对。
+For outcomes with the same trigger, ask whether one could fail while the other passed. If so, retain the shared precondition in separate rows. For an existing approved baseline, return the original IDs and a proposed split. Once approved, export again and recheck bindings. Replay older reports against their original baseline.
 
-把每条承诺的行为写成需求表的一行。对同一触发条件，问「验过其中一个结果，另一个还能出错吗？」。若能，给两个结果各自编号并保留同一前置条件。已有正式基线时，交回原编号和拆分建议，按确认后的新基线重新导出并核对用例绑定；历史报告仍用当时的基线复核。
-
-| 来源 | 提取什么 | 合格的一行 |
+| Source | Look for | Example of a single outcome |
 |---|---|---|
-| 流程图 / 时序图 | 每个分支的触发条件与结果 | 「快照 TTL 到期且 version 低于 target_version 时，下发 1 个预热 Allocation」。原文约定的新版本号另列。 |
-| 接口 / 字段表 | 每个字段的合法域、必填性、缺省值 | 「sfs_turbo_mounts 超过 5 个时创建 template 返回 400」。同一输入下「template 不落库」另列。 |
-| 状态枚举 | 每个状态允许的进入与退出 | 「template 进入 error 后不再被周期扫描选中」 |
-| 配置项表 | 每项的默认值、范围与生效时机 | 「image_ttl_seconds 缺省时按 86400 秒运行」。异常输入的回退行为与日志按原文分别提取。 |
-| 可靠性 / 故障管理 | 每个故障场景的恢复动作与终态 | 「展平任务重试 3 次失败后 template 置 error」。同一条件下原文承诺的告警另列。 |
-| 性能验收 | 每个指标的数值、起止事件 | 「F-01 从 job 入表到 Allocation 入队 p99 ≤ 1s」 |
+| Flow or sequence | Each branch condition and result | On snapshot TTL expiry with `version < target_version`, issue one warm-up allocation. Give a promised new version its own ID. |
+| Interface or field | Domain, required status, default | A create request with more than five `sfs_turbo_mounts` returns 400. Check persistence separately. |
+| State | Allowed transitions and later processing | A template in `error` is excluded from the next periodic scan. |
+| Configuration | Default, valid range, activation time | An omitted `image_ttl_seconds` defaults to 86400 seconds. Extract any fallback and logging obligations separately. |
+| Failure handling | Recovery action and final state | A template enters `error` after three failed retries. Give a promised alarm its own ID. |
+| Performance | Metric, value, start, and end events | The p99 interval from job insertion to allocation enqueue is at most one second. |
 
-文档只写了「支持 X」「兼容 Y」而没有任何可观察结果的地方，不要自行补全。记下位置，留给第二步和需求方。
+The examples illustrate structure. Use only values established by the actual source. Record the location of vague claims such as "supports X" for clarification. If a behavior is known but its threshold, interval, or default is missing, use a `-Q` ID and describe the missing value in the row.
 
-文档写了行为但缺关键数值（阈值、周期、缺省值）的地方，把行为写进表，数值位置写 `【待定：<要确定什么>】`。这样分母不会漏掉一条真实行为，需求方填数后即可转正。
+### Write the table
 
-### 写成需求表
-
-在本次产物目录的 `design/<功能>.spec.md` 中编写需求表，在对应章节注明原文路径或 FE 编号、版本和定位。已有正式表可作为只读输入。CLI 只读带标记的表，格式必须严格一致，否则 `specs export` 返回 2：
+Place a derived table in `design/<feature>.spec.md` under this run's artifact directory. Include the source path or FE, revision, and section. Leave existing approved documents intact.
 
 ```markdown
-# <设计名称>
+# Snapshot service
 
-## <章节标题>
+## 3 Availability
 
 <!-- qualityprobe:requirements -->
 
-| 编号 | 模块 | 功能描述 |
+| ID | Module | Description |
 |---|---|---|
-| <编号> | <模块> | <可观察的行为> |
+| SCAN-01 | scheduler | The next scan skips a template in the error state. |
+| SCAN-02-Q | scheduler | After a restart, should the scan continue to skip that template? |
 ```
 
-- 表头必须是 `编号 | 模块 | 功能描述` 或 `ID | Module | Description`，三列，不能多不能少。
-- 标记 `<!-- qualityprobe:requirements -->` 单独成段，紧跟一个表格，中间不能有其他内容。
-- 按原文章号和标题分组，例如在 `## 3 可靠/可用性设计` 标题下放该章的需求表。CLI 把完整标题路径写进 `section` 列。多章共同定义同一行为时只给一个编号，在各来源章的覆盖行引用这个编号。
-- 编号在设计基线内全局唯一。建议 `<设计简称>-<序号>`，例如 `FLATTEN-01`。
-- 三个字段都不能为空，不能含换行或制表符。单元格里的 `|` 要写成 `\|`。
-- 一个文件可以有多张表，分章节放。文件名必须以 `.spec.md` 结尾。
-- 维护 Markdown 需求表，由 CLI 生成 `specs.tsv`。
+- Use exactly three columns headed `ID | Module | Description`. The CLI also accepts the original localized header for existing Chinese tables.
+- Put the marker in its own paragraph, with the table immediately following. An invalid marked table makes `specs export` return 2.
+- Group tables under their source headings. The CLI exports the full path in `section`. When several chapters define one behavior, refer to the same ID in each chapter's review.
+- Make IDs unique across the design. Use a stable prefix and sequence, such as `FLATTEN-01`.
+- Fill each cell, keep it on one line, omit tabs, and escape any literal pipe as `\|`.
+- A file can have several sections and tables. Use `*.spec.md` for directory discovery. Edit the Markdown and let the CLI generate the TSV.
 
-### 导出并校验落盘文件
+### Export and check the saved file
 
-在消费项目根目录运行。同一项目验收多份设计时，为每个 FE 选定独立的产物目录。以下以 FE-123 为例，单一设计可沿用 `.ai/qualityprobe`。将 `design` 设为本次需求表所在的目录或文件，`probe` 指向[本机 CLI](../SKILL.md#在消费项目中验收)。每次导出都必须用同一设计来源校验刚写入的文件。
+Run at the project root with the [bundled CLI](../SKILL.md#run-acceptance-in-a-consumer-project). Use a directory per FE for concurrent features, or `.ai/qualityprobe` for a single design.
 
 ```sh
 artifacts=.ai/qualityprobe/FE-123
@@ -68,49 +64,41 @@ specs="$artifacts/specs.tsv"
   "$probe" specs check "$design" "$specs"
 ```
 
-`specs check` 读回 TSV，检查表头、每行五个非空制表符分隔字段、编号唯一性，并逐字段与需求表核对。只有两条命令均退出 0 才可使用或交付该文件。失败时根据 stderr 修正输入或路径，重新导出并校验。交付时附上清单路径和本次 CLI 的实际输出 `Design matched: N specifications`，其中 N 包含候选行。
+The check reads the saved header and five nonempty tab-separated fields per row, checks ID uniqueness, and compares each field with the design. Require exit 0 from both commands. Fix input or path errors using stderr, export again, and recheck. Hand over the path and actual `Design matched: N specifications` line. The count includes pending rows.
 
-## 第二步：审查原文留下的四类缺口
+## 2. Review unresolved behavior
 
-完成逐段提取后，再检查以下四类容易引起实现和测试分歧的问题。这四类用于发现原文尚未约定的行为；各章节已承诺的结果、原文矛盾以及清单里的无依据约束均按原文反查流程处理。
+After extraction, check the following questions. Skip questions already answered by the source. Cite both passages for contradictions. Handle missed commitments and unsupported expectations during the independent review.
 
-| 类别 | 要找什么 | 判定问题 |
+| Pattern | What could disagree? | Distinguishing question |
 |---|---|---|
-| 成对定义 | 同一个量在管理面与数据面、调用方与被调方各有定义 | 超时、重试次数、配额是否两侧各有数值？一侧超时短于另一侧时，失败记录由谁清理？ |
-| 终态再处理 | 已进入终态的对象是否还会被扫描、轮询或触发 | error / deleted / deprecated 的对象，下一周期是否还会产生任务？进程重启后是否仍被跳过？ |
-| 周期任务改写 | 周期任务写入的字段，是否被另一条判定逻辑读取 | 哪个周期任务会刷新 `updated_at`、`build_at`、版本号？哪个失活或 TTL 判定读这些字段？ |
-| 重复触发 | 相同输入再次到达时的去重机制 | 去重键是什么？并发两个相同请求、Leader 切换、API 重试，最终产生几个任务？ |
+| Paired definitions | Caller and service, or control and data planes | Do both sides define timeout, retries, or quota? Who cleans up if the caller times out first? |
+| Terminal states | A later scan, poll, or event | Can an object in `error`, `deleted`, or `deprecated` produce work next cycle or after a restart? |
+| Periodic writes | A background writer and a reader deciding expiry | Which tasks refresh `updated_at`, `build_at`, or a version? Can the update mask inactivity or postpone TTL expiry? |
+| Repeated triggers | Concurrent requests, leader changes, or API retries | Which key controls deduplication and how many tasks result from the same input? |
 
-每类先问判定问题。文档已明确回答的，不输出；回答自相矛盾的，输出并引用两处原文。
+### Check the first write to a destination
 
-### 缺口也写成需求表的一行
+Use a valid destination identifier whose resource does not yet exist. Look for a requirement to pre-create it or a promise that the system creates it. If the text only allows choosing a destination, distinguish creation and writing from rejection using a response or persisted result. Ask once when single and batch operations share that decision, then verify each entry point. Keep any unspecified default pending.
 
-每个缺口补一条**候选行**，追加到第一步的需求表里，编号加 `-Q` 后缀（如 `FLATTEN-07-Q`），与已确认的行区分。
+For moves or transfers that promise effects at both ends, check whether the source and destination can coincide. If an allowed input makes those promises conflict, describe how the observable result differs for the same object. Skip cases that the contract already excludes.
 
-候选行里的数值和状态只能来自文档原文，并能在文档位置列回溯。**文档没有给出的数值，不要自己填。** 自己填的占位值一旦被需求方顺手确认，就会变成规格，实现会按一个审查者编出来的数字去做。文档没给数值时，把该位置写成 `【待定：<要确定什么>】`，让需求方填。例如「同一 template 在途展平 Allocation 不超过 1 个；TolerableTime 缺省为【待定：缺省值】」。
+### Record each unresolved decision
 
-候选行要能验收：给定输入条件和可观察结果，两个不同的实现在这一行上结果不同。例如「同一 template 并发 2 个 build job 与 1 次 TTL 到期，最终只产生 1 个展平 Allocation」。
+Add one candidate row per independent decision to the same table. Use a `-Q` suffix such as `FLATTEN-07-Q`. State the distinguishing input and both plausible outcomes. For example, given two concurrent build jobs and one TTL expiry for the same template, can there be multiple in-flight allocations? Keep unknown values explicit, for example `TBD (default TolerableTime)`, and always keep the `-Q` suffix until the owner supplies the value. A placeholder in English alone has no effect on scoring.
 
-输出格式：
+Return counts for confirmed rows, pending rows, and rows with missing values. For each candidate, list the ID, pattern, source location, trigger, alternative outcomes, and one decision question. Merge duplicates. Also list vague claims without observable results.
 
-1. 汇总已确认、候选和含待定值的条数。
-2. 每条候选列明编号、类别、原文位置、触发输入、两种合理解释对应的可观察结果，以及需求方要裁决的问题。将同一原因和相同裁决合并。
-3. 第一步记下的「只写了支持 X、没有可观察结果」的位置清单。
+Update the mapping, export, check, and run `specs trace`. Have the [source reviewer](source-reviewer.md) independently list the outcomes before seeing the derived table. Correct any issue settled by the text. A review may yield zero open questions. For [historical defect evaluation](../references/historical-defects.md), freeze the candidates before revealing past issues and measuring hits and reviewer effort.
 
-追加候选行后，更新来源映射，重新导出并校验清单，运行 `specs trace`。请[原文复核者](source-reviewer.md)从同一版本的原文开始独立列举结果，再交付需求表和映射比对。原文已能裁定的漏项或无依据预期直接修正，保留业务解释确有分歧的问题交需求方。
+## 3. Obtain decisions
 
-只在原文未能裁决且两种解释会产生不同业务结果时追问，候选可以为零。用历史问题单检验审查规则时，先冻结本轮候选，再按[历史缺陷盲测](../references/historical-defects.md)揭盲核对命中和人工成本。
+Ask the owner about each candidate and unclear claim. Use [test design](../references/test-design.md) to ensure the example separates two implementations. Rewrite any example that cannot distinguish the alternatives.
 
-## 第三步：交给需求方确认
-
-候选行和「无可观察结果」的位置需要需求方逐条回答。参考 [把需求变成断言](../references/test-design.md) 的要求自检每条候选行：若两个不同的实现在这一行上结果相同，这一行区分不了分歧，重写。
-
-需求方确认后的处理：
-
-| 需求方的回答 | 动作 |
+| Decision | Update |
 |---|---|
-| 确认 | 填完所有 `【待定】`，去掉 `-Q` 后缀，转为正式编号 |
-| 否决 | 从需求表删除该行 |
-| 改写 | 按需求方给出的数值或状态改写 |
+| Confirm | Fill in every missing value and remove the `-Q` suffix. |
+| Reject | Remove the candidate and record the exclusion with its basis. |
+| Revise | Apply the specified values or states. Keep the row pending while any decision remains open. |
 
-每次裁决后同步需求表和原文映射；以有版本或定位的裁决记录补充来源，更新转正编号或被否决的排除理由。重新导出、校对清单并核查映射。将设计路径、产物目录、最终清单、原文映射及复核意见交给测试 agent。仍含待定值的行保留为候选，等需求方补全后再绑定测试。
+After each decision, update the table and mapping with a versioned or locatable decision record. Update IDs, export, check, and revalidate the trace. For handoffs, [pin the reviewed sources](../references/source-review.md#pin-the-reviewed-sources) for the new revision. Provide the design path, artifact directory, TSV, trace, review, and available source versions. Bind tests only to fully confirmed rows.

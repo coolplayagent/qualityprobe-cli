@@ -120,7 +120,7 @@ def convert(events, plan, revision):
         outcome, detail = cases[package, name]
         if outcome != "pass":
             detail = ANSI.sub("", detail)  # escapes inside the reporter JSON are decoded later
-            ET.SubElement(case, outcome).text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "�", detail)
+            ET.SubElement(case, outcome).text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "\ufffd", detail)
     return ET.ElementTree(suite)
 
 

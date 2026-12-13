@@ -19,6 +19,10 @@ const FEATURES: &[(&str, &str)] = &[
         "specs.trace.v1",
         "Check source quotes and specification references",
     ),
+    (
+        "specs.trace-lock.v1",
+        "Pin and recheck reviewed source documents, trace and design",
+    ),
     ("specs.export.v1", "Export a design baseline to TSV"),
     (
         "specs.check.v1",
@@ -28,7 +32,15 @@ const FEATURES: &[(&str, &str)] = &[
         "verify.pytest.v1",
         "Collect acceptance evidence with pytest",
     ),
+    (
+        "cases.plan.v1",
+        "Export, verify and inspect required case bindings",
+    ),
     ("verify.junit.v1", "Import native JUnit evidence"),
+    (
+        "verify.run-evidence.v1",
+        "Report this run's fixed evidence index relative to the artifact directory",
+    ),
     (
         "verify.binding.single.v1",
         "Bind each named result to one specification",
@@ -41,7 +53,19 @@ const FEATURES: &[(&str, &str)] = &[
         "workspace.artifacts.v1",
         "Select a separate artifact directory for each design",
     ),
+    (
+        "report.problems-only.v1",
+        "Omit passing details while preserving counts, changes and evidence",
+    ),
+    (
+        "inspect.require-decisions.v1",
+        "Require decision references when confirmed specifications change or disappear",
+    ),
     ("coverage.replay.v1", "Replay an archived acceptance run"),
+    (
+        "coverage.evidence.v1",
+        "Replay an explicit evidence index against the supplied design",
+    ),
     (
         "inspect.baseline.v1",
         "Compare design baselines and inspect evidence for a target build",

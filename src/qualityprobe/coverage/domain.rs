@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub document: String,
@@ -80,7 +78,9 @@ pub enum Status {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Entry {
     pub spec: Specification,
-    pub assertions: BTreeSet<(String, Outcome)>,
+    /// Sorted and de-duplicated by Assessment after the last shard.
+    pub assertions: Vec<(String, Outcome)>,
+    pub absent: Vec<String>,
 }
 
 impl Entry {
@@ -102,7 +102,8 @@ impl Entry {
         {
             return Status::Fail;
         }
-        if self.assertions.is_empty()
+        if !self.absent.is_empty()
+            || self.assertions.is_empty()
             || self
                 .assertions
                 .iter()
@@ -118,24 +119,32 @@ impl Entry {
 pub struct Report {
     pub entries: Vec<Entry>,
     pub binding: Option<Binding>,
+    pub required_bindings: Option<(usize, usize)>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub confirmed: usize,
+    pub covered: usize,
+    pub reached: usize,
+}
+
+impl Totals {
+    pub fn complete(&self) -> bool {
+        self.confirmed > 0 && self.covered == self.confirmed
+    }
 }
 
 impl Report {
-    pub fn confirmed(&self) -> usize {
-        self.entries.iter().filter(|entry| !entry.pending()).count()
-    }
-
-    pub fn reached(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|entry| !entry.pending() && entry.reached())
-            .count()
-    }
-
-    pub fn covered(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|entry| !entry.pending() && entry.status() == Status::Pass)
-            .count()
+    pub fn totals(&self) -> Totals {
+        let mut totals = Totals::default();
+        for entry in &self.entries {
+            if !entry.pending() {
+                totals.confirmed += 1;
+                totals.covered += usize::from(entry.status() == Status::Pass);
+                totals.reached += usize::from(entry.reached());
+            }
+        }
+        totals
     }
 }

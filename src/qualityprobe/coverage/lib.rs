@@ -7,6 +7,7 @@ pub mod domain;
 pub mod infrastructure;
 pub mod inspection;
 mod junit;
+mod plan;
 pub mod trace;
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ def skill_reference(name):
     return skill / "references" / name
 
 
-def run(project, *args, code=0, isolated=False):
+def invoke(project, *args, code=0, isolated=False):
     env = dict(os.environ, QUALITYPROBE_PYTHON=sys.executable)
     if isolated:
         env["PATH"] = str(project / "empty-path")
@@ -28,6 +28,11 @@ def run(project, *args, code=0, isolated=False):
     proc = subprocess.run([binary, *args], cwd=project, env=env, text=True,
                           encoding="utf-8", capture_output=True)
     assert proc.returncode == code, (args, proc.stdout, proc.stderr)
+    return proc
+
+
+def run(project, *args, code=0, isolated=False):
+    proc = invoke(project, *args, code=code, isolated=isolated)
     return proc.stdout if code != 2 else proc.stderr
 
 
@@ -71,13 +76,23 @@ def test_offline_capabilities(tmp_path):
     assert info["platform"] == {"os": platform.system().lower(), "architecture": arch}
     ids = info["capabilities"]
     assert isinstance(ids, list) and len(set(ids)) == len(ids)
-    assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1", "specs.trace.v1", "verify.pytest.v1",
+    assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1",
+            "specs.trace.v1", "specs.trace-lock.v1", "verify.pytest.v1", "verify.run-evidence.v1",
             "verify.junit.v1", "verify.binding.single.v1", "verify.binding.shared.v1",
-            "coverage.replay.v1", "coverage.legacy-tsv.v1", "challenge.v1"} <= set(ids)
+            "coverage.replay.v1", "coverage.evidence.v1", "coverage.legacy-tsv.v1", "challenge.v1", "cases.plan.v1",
+            "report.problems-only.v1", "inspect.require-decisions.v1", "challenge.preserve.v1",
+            "inspect.baseline.v1", "workspace.artifacts.v1"} <= set(ids)
     human = run(tmp_path, "capabilities", isolated=True)
     assert human == run(tmp_path, "capabilities", "--format", "table")
     assert all(feature in human for feature in ids)
     assert "format" in run(tmp_path, "capabilities", "--format", "invalid", code=2)
+    for args, expected in [
+        (("cases", "export"), "EVIDENCE.tsv"), (("specs", "trace"), "--check-lock"),
+        (("verify",), "--case-plan"), (("coverage",), "--problems-only"),
+        (("inspect",), "--require-decisions"), (("challenge",), "--preserve"),
+    ]:
+        usage = run(tmp_path, *args, "--help", isolated=True)
+        assert expected in usage and usage == run(tmp_path, *args, "-h", isolated=True)
     assert not list(tmp_path.iterdir())
 
 
@@ -181,7 +196,7 @@ def test_pause_example_exposes_untested_state(tmp_path):
     live = run(tmp_path, "verify", "--design", str(path), "--junit", "response.xml",
                "--revision", "build1", code=1)
     assert re.search(r"^PASS\tPAUSE-07\t[^\n]*204", live, re.MULTILINE)
-    assert re.search(r"^MISSING\tPAUSE-08\t[^\n]*保持暂停", live, re.MULTILINE)
+    assert re.search(r"^MISSING\tPAUSE-08\t[^\n]*remains paused", live, re.MULTILINE)
     assert run(tmp_path, "coverage", "--design", str(path), code=1) == live
 
 
@@ -192,9 +207,9 @@ def test_development_baseline_separates_contract_from_observed_change(tmp_path):
     live = run(tmp_path, "verify", "--design", str(path), "--junit", "write.xml",
                "--revision", "build1", code=1)
     assert live.startswith("Coverage: 1/2\nReach: 1/2\n")
-    assert re.search(r"^MISSING\tEXP-01\t[^\n]*表头", live, re.MULTILINE)
-    assert re.search(r"^PASS\tEXP-02\t[^\n]*非零", live, re.MULTILINE)
-    assert re.search(r"^PENDING\tEXP-03-Q\t[^\n]*行尾", live, re.MULTILINE)
+    assert re.search(r"^MISSING\tEXP-01\t[^\n]*header", live, re.MULTILINE)
+    assert re.search(r"^PASS\tEXP-02\t[^\n]*nonzero", live, re.MULTILINE)
+    assert re.search(r"^PENDING\tEXP-03-Q\t[^\n]*line ending", live, re.MULTILINE)
     assert run(tmp_path, "coverage", "--design", str(path), code=1) == live
 
 

@@ -26,6 +26,9 @@ impl Change<'_> {
 }
 
 pub fn compare<'a>(before: &'a [Specification], after: &'a [Specification]) -> Vec<Change<'a>> {
+    if before == after {
+        return Vec::new();
+    }
     let old_ids: BTreeSet<_> = before.iter().map(|s| s.id.as_str()).collect();
     let mut remaining: BTreeMap<_, _> = after.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut changes = Vec::new();

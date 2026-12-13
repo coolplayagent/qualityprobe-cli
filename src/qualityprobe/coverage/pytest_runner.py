@@ -1,4 +1,5 @@
 """Embedded pytest collector for qualityprobe-cli. Runs in the consumer's interpreter."""
+import ast
 import csv
 import os
 import re
@@ -6,20 +7,73 @@ import sys
 import tempfile
 import traceback
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
 
+try:
+    from builtins import BaseExceptionGroup
+except ImportError:  # Python < 3.11
+    try:
+        from exceptiongroup import BaseExceptionGroup
+    except ImportError:  # Older versions of pytest may not install the backport.
+        BaseExceptionGroup = ()
 
-def assertion_failure(error):
+
+def is_test_module(item, namespace):
+    module = getattr(item, "module", None)
+    return module is not None and namespace is vars(module)
+
+
+# These assertion helpers raise on behalf of their caller. Other pytest
+# internals (and the product under test) cannot supply acceptance failures.
+PYTEST_EXPECTATIONS = frozenset({
+    ("_pytest.raises", "__exit__"), ("_pytest.raises", "raises"),
+    ("_pytest.recwarn", "__exit__"), ("_pytest.recwarn", "warns"),
+    # Before pytest 8.4 raises() lived in python_api.
+    ("_pytest.python_api", "__exit__"), ("_pytest.python_api", "raises"),
+    ("_pytest._code.code", "match"),
+})
+
+
+def failure_kinds(item, error):
+    """Preserve both kinds of failure when a single call raises an exception group."""
     # A lazily requested fixture runs inside the call phase. Its setup (including
     # a cached setup exception) still cannot establish a business outcome.
     lookup = pytest.FixtureRequest.getfixturevalue.__code__
-    if any(frame.f_code is lookup for frame, _ in traceback.walk_tb(error.__traceback__)):
+    origin = None
+    for frame, _ in traceback.walk_tb(error.__traceback__):
+        if frame.f_code is lookup:
+            return {"error"}
+        module = frame.f_globals.get("__name__")
+        if module != "_pytest.outcomes" and (module, frame.f_code.co_name) not in PYTEST_EXPECTATIONS:
+            origin = frame.f_globals
+    if isinstance(error, BaseExceptionGroup):
+        return {kind for child in error.exceptions for kind in failure_kinds(item, child)}
+    if isinstance(error, (AssertionError, pytest.fail.Exception)) and is_test_module(item, origin):
+        return {"failure"}
+    return {"error"}
+
+
+@lru_cache(maxsize=512)
+def literal_assertion(expression):
+    try:
+        return isinstance(ast.parse(expression.strip(), mode="eval").body, ast.Constant)
+    except SyntaxError:  # A multiline expression may need its original context.
         return False
-    if isinstance(error, (AssertionError, pytest.fail.Exception)):
-        return True
-    return any(assertion_failure(child) for child in getattr(error, "exceptions", ()))
+
+
+def from_test_module(item):
+    # The public hook receives the active item even for assertions rewritten in
+    # imported product modules. Find the caller of the rewrite helper, without
+    # relying on a fixed pluggy stack depth or on coincident line numbers.
+    frame = sys._getframe(1)
+    while frame is not None:
+        if frame.f_globals.get("__name__") == "_pytest.assertion.rewrite":
+            return frame.f_back is not None and is_test_module(item, frame.f_back.f_globals)
+        frame = frame.f_back
+    return False
 
 
 def xml_text(text):
@@ -39,6 +93,7 @@ class Collector:
         self.incomplete = []
         self.classified_failures = set()
         self.reported_failures = set()
+        self.original_cache_prefix = sys.pycache_prefix
 
     def pytest_configure(self, config):
         config.addinivalue_line("markers", "spec(*ids): confirmed design specification IDs")
@@ -86,9 +141,16 @@ class Collector:
         finally:
             self.in_call = None
 
-    def pytest_assertion_pass(self, item):
-        if self.in_call == item.nodeid:
+    def pytest_assertion_pass(self, item, orig):
+        if (self.in_call == item.nodeid and item.nodeid not in self.observed
+                and not literal_assertion(orig) and from_test_module(item)):
             self.observed.add(item.nodeid)
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_sessionfinish(self):
+        # Collection, calls and teardown need isolated rewrites. Reporting plugins
+        # can now load their dependencies from the interpreter's ordinary cache.
+        sys.pycache_prefix = self.original_cache_prefix
 
     @pytest.hookimpl(hookwrapper=True, tryfirst=True)
     def pytest_fixture_setup(self):
@@ -118,8 +180,11 @@ class Collector:
         elif report.skipped:
             result = "skipped"
         elif report.failed:
-            business_failure = report.when == "call" and call.excinfo and assertion_failure(call.excinfo.value)
-            result = "failure" if business_failure else "error"
+            kinds = (failure_kinds(item, call.excinfo.value)
+                     if report.when == "call" and call.excinfo else {"error"})
+            result = "failure" if "failure" in kinds else "error"
+            if len(kinds) > 1:
+                phases.setdefault(report.when, []).append(("error", "Incomplete exception group"))
         else:
             result = "passed"
         # A subtest and its parent share both nodeid and phase.

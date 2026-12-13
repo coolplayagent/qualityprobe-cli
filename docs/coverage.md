@@ -15,6 +15,8 @@
 
 传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/qualityprobe/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
 
+`specs trace` 可定位原文摘录。复用一轮已审核的设计时，可按[原文指纹](../skills/qualityprobe-cli/references/source-review.md#pin-the-reviewed-sources)另存 `source-lock.tsv`，用 `--check-lock` 发现引文以外的变化。新出现但从未登记的文档需要按目录另查。
+
 ### 云捷 Wiki 导出兼容性
 
 `specs export` 遇到空标题（如独立一行的 `###`）会在标准错误标出文件、行号和原始标题，并沿用最近的有效标题。目录内只有说明、没有需求表的文档可与有需求表的文档并存。整个输入均无需求表或标记后缺表时仍返回 2。
@@ -31,6 +33,8 @@
 | 原生测试报告 | 在具名 JUnit testcase 的属性中提供 `spec_id`，在 suite 提供被测版本和执行前收集的用例数 | 逐条读结果，核对版本和收集数量。原生框架及 CI 负责保证实际执行的版本、范围和断言有效。[原生报告示例](../skills/qualityprobe-cli/references/native-junit.md) |
 
 `verify --design docs/specs` 默认发现 `.ai/qualityprobe/tests/`，用 `--tests PATH` 可另选测试文件或目录。`QUALITYPROBE_PYTHON` 指定已装好依赖的解释器。导入原生证据时提供 `--junit report.xml --revision BUILD_ID`，其中 `BUILD_ID` 取自本次被测构建。可重复传入 `--junit`，也可以在同一次验收中同时使用两种来源。仅导入 XML 的项目无需安装 JUnit 或 Python。从原生测试任务生成并绑定一份报告，可参考 [Java、GoogleTest、Rust、Node.js](../skills/qualityprobe-cli/references/native-frameworks.md) 或 [Go / GoConvey](../skills/qualityprobe-cli/references/go-test.md) 的配方。
+
+一份报告可以声明完整收集了 2 条用例，却少了历史上必须执行的第 3 条。在验收前按[必测清单](guardrails.md)确定用例身份，用 `verify --case-plan FILE` 发现漏跑、改绑和缺失的参数。现场验收、回放与巡检均列出缺席绑定。
 
 ### 一个工作区验收多个 FE
 
@@ -49,19 +53,23 @@ design="$artifacts/design"
 
 ## 3. 解读报告
 
-两个指标的分母都是已确认规格总数。**Coverage** 的分子是至少有一个关联断言且所有关联断言通过的规格数。**Reach** 的分子是至少有一个业务断言得到通过或失败结论的规格数。重复记录和属性测试的多个样本都按规格编号计数。
+两个指标的分母都是已确认规格总数。**Coverage** 的分子是至少有一个关联断言且所有关联断言通过、无缺席必测绑定的规格数。**Reach** 的分子是至少有一个业务断言得到通过或失败结论的规格数。重复记录和属性测试的多个样本都按规格编号计数。
 
 | 一条规格的执行结果 | 状态 | 计入 Coverage | 计入 Reach |
 |---|---|---|---|
-| 所有关联断言均通过 | PASS | 是 | 是 |
+| 至少一个关联断言，全部通过且无必测缺席 | PASS | 是 | 是 |
 | 至少一个业务断言失败 | FAIL | 否 | 是 |
-| 一个断言通过，另一个被跳过 | MISSING | 否 | 是 |
+| 一个断言通过，另一个被跳过或缺少另一条必测绑定 | MISSING | 否 | 是 |
 | 未绑定用例、全部跳过，或仅有执行异常 | MISSING | 否 | 否 |
 | 候选或描述含待定值 | PENDING | 分母外 | 分母外 |
 
 对 `FAIL`，先读报告里的设计章节，再打开用例和该批次的原始输出。Hypothesis 的缩减输入保存在 `pytest.log`。对 `MISSING`，检查是否绑定了正确编号、测试是否被跳过、是否真正断言了可观察结果。即使报告全绿，评审时仍应问「哪一种错误实现会让这个断言失败」。
 
+在用例模块里显式比较调用结果。产品模块内部断言、准备阶段自检、成功的字面常量断言都不能单独证明通过。测试模块内直接调用的 `pytest.fail` 和落空的 `pytest.raises`、`pytest.warns` 按断言失败处理。预期异常的成功路径仍需显式核对业务字段。原生报告的结果属性限制见[JUnit 约定](../skills/qualityprobe-cli/references/native-junit.md)。
+
 pytest 的一个具名用例可以含多个子测试。任何业务断言失败都会使该规格显示 FAIL。若已有业务断言通过，随后跳过或发生执行异常，状态为 MISSING，仍计入 Reach。fixture 自身的断言属于准备步骤，即使用 `request.getfixturevalue()` 在测试体内请求 fixture，也遵循同一口径。
+
+大批次可给 `verify`、`coverage`、`inspect` 加 `--problems-only`。只省去 PASS 规格及其明细，保留 FAIL、MISSING、PENDING、计数和退出码，不改变归档。再次使用完整 `coverage` 可恢复全部细节。能力编号为 `report.problems-only.v1`。
 
 ## 4. 复核同一次运行
 
@@ -88,3 +96,19 @@ pytest 的一个具名用例可以含多个子测试。任何业务断言失败�
 新工作区还没有规格清单和证据索引时，`coverage --design DESIGN` 可只读复核旧的 `.ai/specs.tsv` 与 `.ai/evidence.tsv`。两种布局共存时可显式传入旧批次的清单、索引及对应设计。开始新验收时导出到 `.ai/qualityprobe/specs.tsv`，当新测试目录尚未建立时，`verify` 仍可读取原有 `tests/qualityprobe/`。显式 `--tests` 优先于默认选择。新生成的测试和两种输入的运行产物均放在 `.ai/qualityprobe/`。
 
 旧版两列无表头规格与三列自报证据仍可用 `coverage SPECS.tsv EVIDENCE.tsv` 汇总，报告会标出其来源。复核旧版 Bazel 归档时使用同版本 CLI。迁移到当前流程时从原始设计重新导出清单，给用例标注规格编号，再做一次现场验收。
+
+### 按固定批次索引复核
+
+支持 `verify.run-evidence.v1` 时，`verify` 发布完整结果（退出 0 或 1）后，在标准错误单列 `Run evidence: runs/run-…/evidence.tsv`。该路径相对于本次产物目录，默认是 `.ai/qualityprobe/`，指定 `--artifacts` 时以指定目录为准。它来自本次创建的批次，即使同一设计、同一构建连续或并发验收，也能找到这次调用的结果。输入或采集失败时不提供新路径。标准输出沿用原有报告格式。
+
+保存本次调用的标准错误，将 `Run evidence` 后的相对路径接到产物目录下。顶层 `Evidence` 指针可被后续完整批次替换。不同任务仍应隔离设计、清单、缓存和测试环境。这个路径只解决定位本批归档的问题。
+
+如果拿到的是已选批次的 `evidence.tsv`，可把同一路径传给 `coverage` 和 `inspect`。两者都从索引指向的归档读取规格快照，核对提供的设计，不读取当前工作区的顶层清单或最新结果。用固定批次路径可以避免下一次验收移动顶层指针。能力编号为 `coverage.evidence.v1`。
+
+```sh
+evidence="$run/evidence.tsv"
+"$probe" coverage --design "$design" --evidence "$evidence"
+"$probe" inspect "$before_design" "$design" --revision "$build_id" --evidence "$evidence"
+```
+
+`coverage --evidence` 只读复核指定批次，保留现场逐项判定和退出码。与默认报告相同，标准错误标明所用清单及证据路径。它要求 `--design`，不能与 `--artifacts` 或两个位置参数合用。索引缺失、归档损坏、设计不符或传入自报证据时返回 2，不回退到其他批次。`inspect` 另行判断目标构建和基线差异。缺少目标证据时，巡检仍按[巡检的退出约定](inspection.md)提示复验。

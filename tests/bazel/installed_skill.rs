@@ -1,3 +1,5 @@
+use pulldown_cmark::{Event, Options, Parser, Tag};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -13,14 +15,6 @@ fn install(name: &str) -> PathBuf {
     assert!(status.success());
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     let skill = root.join("qualityprobe-cli");
-    let entrypoint = fs::read_to_string(skill.join("SKILL.md")).unwrap();
-    for guide in [
-        "agents/design-spec-locator.md",
-        "agents/functional-acceptance.md",
-    ] {
-        assert!(entrypoint.contains(&format!("]({guide})")));
-        assert!(skill.join(guide).is_file());
-    }
     assert!(skill.join("LICENSE").is_file());
     assert!(!skill.join("examples").exists());
     assert!(!skill.join("bin").exists());
@@ -36,7 +30,13 @@ fn install(name: &str) -> PathBuf {
     fs::copy(fixture.join("native.xml"), project.join("native.xml")).unwrap();
     cli(
         &project,
-        &["specs", "export", ".", "--output", ".ai/qualityprobe/specs.tsv"],
+        &[
+            "specs",
+            "export",
+            ".",
+            "--output",
+            ".ai/qualityprobe/specs.tsv",
+        ],
         0,
     );
     project
@@ -65,6 +65,62 @@ fn cli(project: &Path, args: &[&str], expected: i32) -> Output {
         assert!(result.stdout.is_empty());
     }
     result
+}
+
+#[test]
+fn installed_guides_resolve_inside_the_package() {
+    let project = install("links");
+    let skill = project
+        .parent()
+        .unwrap()
+        .join("qualityprobe-cli")
+        .canonicalize()
+        .unwrap();
+    let mut stack = vec![skill.join("SKILL.md")];
+    let mut seen = HashSet::new();
+    while let Some(path) = stack.pop() {
+        if !seen.insert(path.clone()) || path.extension().is_none_or(|ext| ext != "md") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).unwrap();
+        for event in Parser::new_ext(&text, Options::ENABLE_TABLES) {
+            let url = match event {
+                Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => dest_url,
+                _ => continue,
+            };
+            let file = url.split('#').next().unwrap();
+            if file.is_empty() || file.contains("://") || file.starts_with("mailto:") {
+                continue;
+            }
+            let target = path
+                .parent()
+                .unwrap()
+                .join(file)
+                .canonicalize()
+                .unwrap_or_else(|error| panic!("{} -> {url}: {error}", path.display()));
+            assert!(
+                target.starts_with(&skill) && target.is_file(),
+                "{} -> {url}",
+                path.display()
+            );
+            stack.push(target);
+        }
+    }
+    for required in [
+        "agents/design-spec-locator.md",
+        "agents/design-constraint-reviewer.md",
+        "agents/functional-acceptance.md",
+        "agents/source-reviewer.md",
+        "references/case-plan.md",
+        "references/source-review.md",
+        "references/go_test_junit.py",
+        "references/bind_junit.py",
+    ] {
+        assert!(
+            seen.contains(&skill.join(required)),
+            "unreachable from SKILL.md: {required}"
+        );
+    }
 }
 
 #[test]
@@ -184,6 +240,107 @@ fn incomplete_or_stale_import_preserves_previous_run() {
         );
     }
     let run = pointer.lines().nth(1).unwrap().split_once('\t').unwrap().0;
-    fs::write(project.join(".ai/qualityprobe").join(run).join("native-0.xml"), "").unwrap();
+    fs::write(
+        project
+            .join(".ai/qualityprobe")
+            .join(run)
+            .join("native-0.xml"),
+        "",
+    )
+    .unwrap();
     cli(&project, &["coverage", "--design", "."], 2);
+}
+
+#[test]
+fn installed_skill_pins_sources_and_checks_omitted_cases_offline() {
+    let project = install("planned");
+    let artifacts = project.join(".ai/qualityprobe");
+    fs::write(
+        artifacts.join("trace.tsv"),
+        concat!(
+            "source\tanchor\tquote\tdisposition\ttarget\n",
+            "design/coverage.spec.md\tL9\t重复或重排证据\tconfirmed\tA\n",
+            "design/coverage.spec.md\tL17\t缺少证据时\tconfirmed\tB\n"
+        ),
+    )
+    .unwrap();
+    let mut trace = [
+        "specs",
+        "trace",
+        ".",
+        ".",
+        ".ai/qualityprobe/trace.tsv",
+        "--write-lock",
+        ".ai/qualityprobe/lock.tsv",
+    ];
+    cli(&project, &trace, 0);
+    cli(&project, &trace, 2);
+    trace[5] = "--check-lock";
+    cli(&project, &trace, 0);
+    let path = project.join("design/coverage.spec.md");
+    let updated = fs::read_to_string(&path).unwrap() + "\nNew source text.\n";
+    fs::write(path, updated).unwrap();
+    let diagnostic = cli(&project, &trace, 2);
+    assert!(String::from_utf8_lossy(&diagnostic.stderr).contains("design/coverage.spec.md"));
+
+    let plan = ".ai/qualityprobe/plan.tsv";
+    let verify = [
+        "verify",
+        "--design",
+        ".",
+        "--junit",
+        "native.xml",
+        "--revision",
+        "fixture-v1",
+    ];
+    cli(&project, &verify, 1);
+    cli(
+        &project,
+        &[
+            "cases",
+            "export",
+            ".ai/qualityprobe/evidence.tsv",
+            "--output",
+            plan,
+        ],
+        0,
+    );
+    let tsv = fs::read_to_string(project.join(plan)).unwrap();
+    assert_eq!(
+        tsv,
+        "spec_id\trunner\tclassname\tname\nA\tjunit\treceipt\tcount\n"
+    );
+    fs::write(project.join(plan), tsv + "A\tjunit\treceipt\tretry\n").unwrap();
+    let mut guarded = verify.to_vec();
+    guarded.extend(["--case-plan", plan, "--problems-only"]);
+    let live = cli(&project, &guarded, 1).stdout;
+    assert_eq!(
+        cli(
+            &project,
+            &["coverage", "--design", ".", "--problems-only"],
+            1
+        )
+        .stdout,
+        live
+    );
+    let report = String::from_utf8(live).unwrap();
+    assert!(report.starts_with("Coverage: 0/2\nReach: 1/2\n"));
+    assert!(report.contains("Required bindings present: 1/2"));
+    assert!(report.contains("absent\tjunit\treceipt\tretry"));
+    let inspect = cli(
+        &project,
+        &[
+            "inspect",
+            ".",
+            ".",
+            "--revision",
+            "fixture-v1",
+            "--case-plan",
+            plan,
+            "--require-decisions",
+            "--problems-only",
+        ],
+        1,
+    );
+    assert!(String::from_utf8_lossy(&inspect.stdout).ends_with(&report));
 }

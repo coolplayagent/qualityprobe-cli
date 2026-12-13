@@ -27,8 +27,15 @@ def nonempty(value):
 
 
 def read(path):
+    def unique_object(pairs):
+        obj = {}
+        for name, value in pairs:
+            require(name not in obj, f"{path}: duplicate JSON field: {name}")
+            obj[name] = value
+        return obj
+
     with open(path, encoding="utf-8") as stream:
-        return json.load(stream)
+        return json.load(stream, object_pairs_hook=unique_object)
 
 
 def indexed(rows):
@@ -103,6 +110,8 @@ def score(frozen, key, review):
     answers, expected, defects = load_attempt(frozen, key)
     require(review["answer_sha256"] == frozen["sha256"] and review["key_sha256"] == digest(key),
             "review must refer to this frozen answer and key")
+    require(indexed(review["reference"]) == expected and indexed(review["known_defects"]) == defects,
+            "reviewed reference items differ from the frozen key")
     require(nonempty(review["reviewer"]), "reviewer is required")
     minutes = review["minutes"]
     require(minutes is None or (type(minutes) in (int, float)
@@ -118,7 +127,11 @@ def score(frozen, key, review):
                             "valid_extra", "merged_confirmed", "review_minutes"), 0)
     for identifier, decision in decisions.items():
         verdict = decision["verdict"]
-        kind = answers[identifier]["kind"]
+        original = answers[identifier]
+        kind = original["kind"]
+        require(decision["kind"] == kind and decision["source"] == original["source"]
+                and decision["answer"] == original["text"],
+                f"reviewed row differs from the frozen answer: {identifier}")
         permitted = {"match", "duplicate", "valid_extra", "pending"}
         permitted.add("unsupported" if kind == "confirmed" else "irrelevant")
         require(verdict in permitted, f"invalid verdict for {identifier}: {verdict}")
@@ -164,7 +177,7 @@ def score(frozen, key, review):
 
 
 def compare(baseline, candidate):
-    for field in ("suite", "model", "budget", "prompt_sha256", "input_sha256", "key_sha256"):
+    for field in ("suite", "origin", "model", "budget", "prompt_sha256", "input_sha256", "key_sha256"):
         require(baseline[field] == candidate[field], f"runs differ on {field}")
     before, after = baseline["metrics"], candidate["metrics"]
     require(before.keys() == after.keys(), "incompatible metrics")

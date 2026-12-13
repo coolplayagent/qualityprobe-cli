@@ -1,71 +1,71 @@
-# 云捷 FE 全文审查
+# Review an entire CloudDevOps feature Wiki
 
-按设计桌面的章节清单通读导出的 Wiki。对每章写一行，保留章号、章名、判定、原文定位或短句、规格编号。把这张普通 Markdown 表附在本次派生设计中，供定位、需求提取与验收交接使用。仅在需求表前加 `<!-- qualityprobe:requirements -->`。
+Read the exported Wiki against the chapter list in the design workspace. Add one row per chapter to a plain Markdown table in the derived design. Keep the chapter number and title, assessment, source location or quote, and requirement IDs. This table supports discovery, extraction, and handoff. Use `<!-- qualityprobe:requirements -->` only for the actual requirements tables.
 
-云捷 Wiki 导出后可能出现空标题、NBSP 和相对图片路径。CLI 跳过空标题，在标准错误指出文件名、行号和原始标题，后续表格沿用最近的有效章节。标题和单元格边缘的 NBSP 会被裁掉。按副本的位置核对相对路径引用的图片，从图中提取的行为也应写入带来源章节的需求表。
+Exports can contain empty headings, nonbreaking spaces, and relative image paths. The CLI skips empty headings, reports their filename, line number, and raw heading on stderr, and assigns later tables to the last valid section. It trims nonbreaking spaces at the edges of headings and cells. Resolve image paths relative to the copy. Include observable outcomes from diagrams under their source sections.
 
-- **有实质行为**：正文给出可观察结果。记录其条件与结果，连同子节号回填规格编号。第 1.2 节的场景、第 2.1 节的约束与第 2.3 节的接口可能互补。第 3 至 6 章的故障结果、权限边界、性能指标和运维行为，以及第 9 章测试建议中明确给出的预期，都可成为规格来源。
-- **模板占位**：空标题、空表或未填写的模板提示。注明定位；在同一章里有实质行为时，仍需标出哪个子节是占位。
-- **明确声明不涉及**：引用作者对本章适用性的说明。仅有背景、待办或没有可观察结果的已填内容，保留原句并标明“待澄清”。缺页、图片不可读或权限不足时记录缺失证据，留待补读。
+- **Behavior**. Record the conditions, results, subsection numbers, and IDs. Scenarios in 1.2, constraints in 2.1, and interfaces in 2.3 may complement each other. Check chapters 3 through 6 for failure handling, permissions, performance targets, and operational behavior. Chapter 9 may also define explicit expectations.
+- **Placeholder**. Locate each empty heading, empty table, or unfilled prompt, including those within an otherwise substantive chapter.
+- **Explicit exclusion**. Quote the author's scope statement. For background, open tasks, or filled sections without observable outcomes, retain the wording and mark it for clarification. Record missing pages, unreadable images, and permission gaps for follow-up.
 
-按行为的主要来源分节写带标记的三列需求表，CLI 会把标题层级导出到 `section`。同一要求在测试建议中重复时，在章节覆盖表回指已有编号。测试建议只写“建议压测”时，保留待澄清的指标，避免自拟阈值。
+Group marked three-column tables by the primary source of each behavior. The CLI exports the heading hierarchy in `section`. When a test recommendation repeats a requirement, reference the existing ID in the chapter table. If the text only suggests a load test, ask for a metric and threshold.
 
-## 示例：暂停沙箱
+## Pause a sandbox
 
-下面是教学用的简化 Wiki 全文，各章按模板顺序给出。真实验收记录应填写实际 FE、Wiki 编号、版本或导出副本路径，并依据正文逐章判定。
+This teaching example summarizes all nine chapters in template order. For a real feature, record the actual FE and Wiki IDs, revision or export path, and assess each chapter from its contents. Here AG denotes the agent and DB denotes the database.
 
-| 原文章节 | 本例的 Wiki 正文 | 判定 | 提取的规格 |
+| Chapter | Example Wiki content | Assessment | IDs |
 |---|---|---|---|
-| 1 需求分析 | 1.2 需求场景分析：owner 暂停运行中的沙箱，成功返回 204。 | 有实质行为 | PAUSE-01、PAUSE-02 |
-| 2 方案设计 | 2.1.1 设计约束：暂停后 onTimeout、idleTimeout、maxTimeout 保持原值。2.3 详细方案设计只有空表。 | 有实质行为；2.3 模板占位 | PAUSE-05、PAUSE-09、PAUSE-10 |
-| 3 可靠/可用性设计 | AG 已暂停，DB 更新失败时仍返回 204，保留 AG 的暂停状态。 | 有实质行为 | PAUSE-07、PAUSE-08 |
-| 4 安全/隐私设计 | 4.2.2 API 安全设计：请求者与沙箱 owner 不同时返回 404。 | 有实质行为 | PAUSE-06 |
-| 5 性能成本设计 | 请填写性能指标。 | 模板占位 | — |
-| 6 可服务性设计 | 本次不涉及可服务性变更。 | 明确声明不涉及 | — |
-| 7 资料设计 | 本次不涉及资料变更。 | 明确声明不涉及 | — |
-| 8 Story/Task 任务列表 | 空表。 | 模板占位 | — |
-| 9 测试建议 | 用其他 owner 的凭据暂停沙箱，检查返回 404。 | 有实质行为 | PAUSE-06 |
+| 1 Requirements analysis | 1.2 Scenarios. The owner pauses a running sandbox and receives 204 on success. | Behavior | PAUSE-01, PAUSE-02 |
+| 2 Solution design | 2.1.1 Constraints. Pausing preserves onTimeout, idleTimeout, and maxTimeout. 2.3 Detailed design contains only an empty table. | Behavior with a placeholder in 2.3 | PAUSE-05, PAUSE-09, PAUSE-10 |
+| 3 Reliability and availability | If AG is already paused and the DB update fails, return 204 and keep AG paused. | Behavior | PAUSE-07, PAUSE-08 |
+| 4 Security and privacy | 4.2.2 API security. Return 404 if the requester differs from the sandbox owner. | Behavior | PAUSE-06 |
+| 5 Performance and cost | Enter performance targets here. | Placeholder | None |
+| 6 Serviceability | This change does not affect serviceability. | Explicit exclusion | None |
+| 7 Documentation | No documentation changes are in scope. | Explicit exclusion | None |
+| 8 Stories and tasks | Empty table. | Placeholder | None |
+| 9 Test recommendations | Attempt to pause with another owner's credentials and check for 404. | Behavior | PAUSE-06 |
 
-将本例的规格按来源写入同一份 `pause.spec.md`。例如第 3 章的两个编号使用相同的故障条件。仅有返回 204 的断言通过时，报告应显示 `PASS PAUSE-07` 和 `MISSING PAUSE-08`。后者需要从状态查询或其他可观察入口检查 AG 仍然暂停。
+Put the requirements in one `pause.spec.md`, grouped by source. The two IDs from chapter 3 share a failure condition. If only the 204 assertion passes, expect `PASS PAUSE-07` and `MISSING PAUSE-08`. Use a status query or another observable entry point to verify that AG remains paused.
 
 ~~~markdown
-# 暂停沙箱
+# Pause a sandbox
 
-## 1.2 需求场景分析
-
-<!-- qualityprobe:requirements -->
-
-| 编号 | 模块 | 功能描述 |
-|---|---|---|
-| PAUSE-01 | pause | owner 暂停运行中的沙箱，成功返回 204。 |
-| PAUSE-02 | pause | owner 成功暂停运行中的沙箱后，沙箱处于暂停状态。 |
-
-## 2.1.1 设计约束
+## 1.2 Scenarios
 
 <!-- qualityprobe:requirements -->
 
-| 编号 | 模块 | 功能描述 |
+| ID | Module | Description |
 |---|---|---|
-| PAUSE-05 | pause | 暂停后 onTimeout 保持原值。 |
-| PAUSE-09 | pause | 暂停后 idleTimeout 保持原值。 |
-| PAUSE-10 | pause | 暂停后 maxTimeout 保持原值。 |
+| PAUSE-01 | pause | When the owner successfully pauses a running sandbox, return 204. |
+| PAUSE-02 | pause | When the owner successfully pauses a running sandbox, its state becomes paused. |
 
-## 3 可靠/可用性设计
+## 2.1.1 Constraints
 
 <!-- qualityprobe:requirements -->
 
-| 编号 | 模块 | 功能描述 |
+| ID | Module | Description |
 |---|---|---|
-| PAUSE-07 | pause | AG 已暂停且 DB 更新失败时返回 204。 |
-| PAUSE-08 | pause | AG 已暂停且 DB 更新失败时，AG 保持暂停状态。 |
+| PAUSE-05 | pause | Pausing preserves the original onTimeout value. |
+| PAUSE-09 | pause | Pausing preserves the original idleTimeout value. |
+| PAUSE-10 | pause | Pausing preserves the original maxTimeout value. |
 
-## 4.2.2 API 安全设计
+## 3 Reliability and availability
 
 <!-- qualityprobe:requirements -->
 
-| 编号 | 模块 | 功能描述 |
+| ID | Module | Description |
 |---|---|---|
-| PAUSE-06 | pause | 请求者与沙箱 owner 不同时，暂停请求返回 404。 |
+| PAUSE-07 | pause | If AG is already paused and the DB update fails, return 204. |
+| PAUSE-08 | pause | If AG is already paused and the DB update fails, AG remains paused. |
+
+## 4.2.2 API security
+
+<!-- qualityprobe:requirements -->
+
+| ID | Module | Description |
+|---|---|---|
+| PAUSE-06 | pause | A pause request from someone other than the sandbox owner returns 404. |
 ~~~
 
-相反，若另一个 FE 只有 2.3 填写了接口行为，也按原文给全部章节出表，仅为实际承诺建立规格。该 FE 在其他章节出现的模板提示只能作为占位依据。
+For another feature, only section 2.3 might describe interface behavior. Still account for every chapter. Extract only actual commitments and identify template prompts elsewhere as placeholders.

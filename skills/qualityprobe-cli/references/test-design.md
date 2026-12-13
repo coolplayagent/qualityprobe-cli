@@ -1,24 +1,38 @@
-# 把一个需求变成可审核的断言
+# Turn a requirement into a reviewable assertion
 
-## 固定示例
+## Examples
 
-先写出能区分正确实现和常见功能错误的一组输入、预期输出与副作用。例如已声明 A、B，仅 A 有通过证据。断言应覆盖 1/2、B 的编号、B 的缺失状态和退出码 1。只检查命令能启动会漏掉分母错误。在测试本身标注对应的规格编号。
+Choose inputs, expected outputs, and side effects that distinguish a correct implementation from a plausible fault. For example, given confirmed requirements A and B with passing evidence only for A, check the 1/2 fraction, B's ID, its missing status, and exit code 1. A startup check would miss an incorrect denominator. Mark the test with its requirement ID.
 
-## 属性测试
+### Positive and negative cases
 
-先从需求写出不变量和适用条件，再设计输入分布。对覆盖统计，生成非空的唯一规格 ID 集合，再从中抽取证据，混入重复、失败、无证据和乱序。避免生成器只产生每项恰好通过一次的情况。使预期结果独立于生产代码。例如按集合计算有证据且全部通过的编号，将它和用户看到的编号集合比较；再检验重复同批记录后报告是否相同。
+Suppose cumulative refunds must never exceed the amount paid. On a payment of 100, request refunds of 40, then 60, then 1. Read back the cumulative amount, check the cap, and record state before and after the last request. If the design leaves rejection versus partial refund open, avoid asserting a particular status code. Also verify that a valid request succeeds so a system that rejects everything cannot pass the suite. For resources, retries, and timeouts, check both the response and the business effect at the documented terminal state or observation time.
 
-用 Hypothesis 找到的缩减反例补充固定回归。审核时查看生成范围、关键边界是否真实出现，以及失败输入能否重放。同一规格生成多个样本，计算覆盖率时只计一条。
+Before execution, identify a faulty implementation the test should reject and a valid alternative it should accept. Use `challenge` with a historical fix or a local synthetic fault. Record these comparisons separately. If neither is runnable, report that the test's ability to distinguish the fault remains unverified.
 
-## 集成测试
+Check the actual failure location in the log. When an exception is expected, capture it and compare the type or business fields explicitly in the test module. Direct calls to `pytest.fail` there, and unmet expectations expressed with `pytest.raises` or `pytest.warns`, can record business failures. Internal product assertions, setup checks, and standalone literal assertions provide insufficient evidence. Helpers can invoke the product and read values. Keep the final comparison in the test module. The CLI cannot establish that an expression truly checks product behavior.
 
-选择曾出问题的组件边界。例子是打包、解压、文件定位和 CLI 输出。测试在仓库外的目录中只使用发布文件，检查进程退出码、逐项报告和证据路径。运行者可打开日志，确认执行的是报告中的具名用例。声明 `integration` 的用例应实际经过设计中的组件边界。
+## Property tests
 
-## 审核输出
+Derive the invariant and its preconditions from the requirement before choosing a distribution. For coverage, generate a nonempty set of unique IDs, select a subset for evidence, and include duplicates, failures, gaps, and reordered records. Avoid generators that always produce exactly one pass per ID. Compute the expected result independently. For example, use sets to find IDs with evidence and only passing outcomes, compare them with the reported IDs, then check that duplicating the batch leaves the report unchanged.
 
-设计者给出规格编号、输入范围、可观察的断言和测试入口。复核者从同一原文章节出发，确认该断言能识别一个具体的错误实现，并记录反例或尚缺的证据。CLI 从实际运行记录逐项汇总。
+Turn minimized Hypothesis counterexamples into fixed regression cases. Review the generated domain, which boundaries actually occurred, and whether failing inputs replay. Multiple generated samples for one requirement still count as one requirement.
 
-例如规格 REFUND-02 规定每次成功退款后累计退款额不超过实付金额。通过产品提供的测试客户端操作真实订单，用随机金额序列覆盖多次小额和超额请求。每个样本创建独立订单，检查调用后的可观察状态。另用一个独立规格验收合法申请能成功退款，以便发现“全部拒绝”的实现。
+### Action sequences and retries
+
+For each step, record the prior state, action, response, resulting state, and external effects. If a transaction posts but the response is lost, check both the ledger and the response to the retry. Require a replay to avoid double posting only when the source promises idempotence. Trace timeout limits and tolerances to a source as well.
+
+Obtain expectations from the original text, small hand-worked examples, or an independent simplified model. A helper using the production calculation can reproduce the same mistake. Keep the first failing input, build, log, and batch path. Record reruns separately so a later pass cannot hide an earlier failure. For order-dependent defects, retain the shortest reproducing sequence and its starting state.
+
+## Integration tests
+
+Choose a component boundary relevant to prior failures. For packaging, exercise extraction, file discovery, and CLI output from a directory outside the repository using only release files. Check the exit code, individual results, and evidence paths. A reviewer should be able to open the log and verify that the named cases ran. A case labeled `integration` must exercise the actual component boundary in the design.
+
+## Review the evidence
+
+The designer supplies the ID, input domain, observable assertion, and test entry point. The reviewer reads the same source section, checks that the assertion detects a concrete faulty implementation, and records the counterexample or missing evidence. The CLI summarizes actual results by ID.
+
+For example, REFUND-02 caps cumulative refunds at the payment amount after each successful refund. Use the product's test client to exercise real order behavior in isolation. Generate repeated small amounts and over-limit requests. Create a fresh order per sample and read its state after each request. Use a separate requirement for successful valid refunds to detect implementations that reject all requests.
 
 ```python
 import pytest
@@ -34,4 +48,4 @@ def test_total_refunded_is_bounded(amounts):
         assert client.read_order(order.id).total_refunded <= 100
 ```
 
-这里的 `client` 由消费项目提供。使用隔离的测试实例，保证不同样本可独立重放。运行失败时，从该批次的 `pytest.log` 取得输入和断言。
+Supply `client` from the consumer project. Use an isolated test instance so each sample can replay independently. Read failing inputs and assertions from the batch's `pytest.log`.

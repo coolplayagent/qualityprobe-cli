@@ -2,7 +2,7 @@
 
 用 Python 自带的 `python -m json.tool` 作为待测程序。先验证合法输入格式化后能否保留数据，再验证命令是否拒绝非法输入。本例从命令行送入数据，并检查进程实际返回的内容和退出状态。
 
-需要支持 `verify --tests` 的 qualityprobe-cli，以及可以创建虚拟环境的 Python 3。下文假设 `probe` 已设为 CLI 的绝对路径，在同一个终端中操作。使用发布包时，Linux x86_64 可设置 `probe="$HOME/.codex/skills/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"`。其他平台按 skill 中的说明选择程序。[平台选择](../skills/qualityprobe-cli/SKILL.md#在消费项目中验收) · [最新发布包](https://github.com/coolplayagent/qualityprobe-cli/releases/latest) · [构建当前分支](acceptance.md#构建当前分支)
+需要支持 `verify --tests` 的 qualityprobe-cli，以及可以创建虚拟环境的 Python 3。下文假设 `probe` 已设为 CLI 的绝对路径，在同一个终端中操作。使用发布包时，Linux x86_64 可设置 `probe="$HOME/.codex/skills/qualityprobe-cli/assets/linux-x86_64/qualityprobe-cli"`。其他平台按 skill 中的说明选择程序。[平台选择](../skills/qualityprobe-cli/SKILL.md#run-acceptance-in-a-consumer-project) · [最新发布包](https://github.com/coolplayagent/qualityprobe-cli/releases/latest) · [构建当前分支](acceptance.md#构建当前分支)
 
 ## 准备一个消费项目
 
@@ -68,7 +68,7 @@ export QUALITYPROBE_PYTHON="$PWD/.ai/qualityprobe/venv/bin/python"
 "$probe" verify --design .ai/qualityprobe/design
 ```
 
-Windows PowerShell 对应命令如下。将 `$probe` 设为包内适合本机架构的 `.exe` 绝对路径。[平台选择示例](../skills/qualityprobe-cli/SKILL.md#在消费项目中验收)
+Windows PowerShell 对应命令如下。将 `$probe` 设为包内适合本机架构的 `.exe` 绝对路径。[平台选择示例](../skills/qualityprobe-cli/SKILL.md#run-acceptance-in-a-consumer-project)
 
 ```powershell
 python -m venv .ai/qualityprobe/venv
@@ -99,3 +99,24 @@ def test_rejects_unclosed_array():
 ```
 
 两个命令都应返回 **0**，报告开头均为 `Coverage: 2/2`、`Reach: 2/2`。`verify` 执行测试，`coverage` 则读取上一次完整验收的归档。要追查一次失败或把同一次运行交给同事复核，参见[证据与退出码](coverage.md)。
+
+## 固定下次必须运行的两条用例
+
+在支持 `cases.plan.v1` 的 CLI 上，可以从刚完成的批次导出两行候选绑定。先查看内容，对照需求检查正常输入和未闭合数组两项都在。以下命令适用于首次练习的空目录。
+
+```sh
+work=.ai/qualityprobe
+"$probe" cases export "$work/evidence.tsv" --output "$work/proposed.tsv"
+cat "$work/proposed.tsv"
+```
+
+复核无误后另存清单，再按同一份设计执行。
+
+```sh
+work=.ai/qualityprobe
+cp -n "$work/proposed.tsv" "$work/case-plan.tsv"
+"$probe" verify --design "$work/design" --case-plan "$work/case-plan.tsv" --problems-only
+"$probe" coverage --design "$work/design"
+```
+
+具名用例仍在时应看到 `Required bindings present: 2/2`。问题视图需要 `report.problems-only.v1`，省略此选项可直接看完整明细。想验证同一编号下缺一条用例会怎样，参见[退款示例](guardrails.md)。

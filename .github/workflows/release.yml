@@ -86,11 +86,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:QUALITYPROBE_CLI = (Resolve-Path $probe).Path
           $env:QUALITYPROBE_PYTHON = (Get-Command python).Source
-          $live = & $probe verify --design $fixture --tests "$fixture/python" --junit "$fixture/native.xml" --revision fixture-v1
+          $plan = "$fixture/case-plan.tsv"
+          $live = & $probe verify --design $fixture --tests "$fixture/python" --junit "$fixture/native.xml" --revision fixture-v1 --case-plan $plan
           if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2" -or $live[1] -ne "Reach: 1/2") { throw "Unexpected live report: $live" }
+          if ($live -cnotcontains "Required bindings present: 2/2") { throw "Missing required case: $live" }
           if (-not ($live -match "pass.*pytest.xml.*test_duplicate_and_reordered_receipts")) { throw "Python property evidence missing" }
           $replay = & $probe coverage --design $fixture
           if ($LASTEXITCODE -ne 1 -or (Compare-Object $live $replay -SyncWindow 0)) { throw "Native evidence replay differs" }
+          $inspected = & $probe inspect $fixture $fixture --revision fixture-v1 --case-plan $plan --require-decisions --problems-only
+          if ($LASTEXITCODE -ne 1 -or $inspected -cnotcontains "Required bindings present: 2/2" -or ($inspected -match '^PASS') -or -not ($inspected -match '^MISSING\s+B\s')) { throw "Unexpected inspection: $inspected" }
           exit 0
       - uses: actions/upload-artifact@v7
         with:
@@ -139,10 +143,19 @@ jobs:
           test ! -e "$skill/bin"
           python - "$skill" "$version" <<'PY'
           from pathlib import Path
+          import re
           import sys
           import yaml
 
           skill = Path(sys.argv[1])
+          # Catch Chinese text reintroduced in the shipped guides, examples, or helpers.
+          chinese_text = re.compile(r"[\u3000-\u303f\u3400-\u9fff\uf900-\ufaff\uff01-\uff60\U00020000-\U000323af]")
+          for path in skill.rglob("*"):
+              if not path.is_file() or path.is_relative_to(skill / "assets"):
+                  continue
+              for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  if chinese_text.search(line):
+                      sys.exit(f"{path.relative_to(skill)}:{number}: use English in the published skill")
           frontmatter = (skill / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
           metadata = yaml.safe_load(frontmatter)["metadata"]
           if metadata["version"] != sys.argv[2]:
@@ -162,8 +175,10 @@ jobs:
           check_asset windows-x86_64/qualityprobe-cli.exe 'PE32\+.*x86-64'
           check_asset windows-aarch64/qualityprobe-cli.exe 'PE32\+.*(aarch64|arm64)'
           bash packaging/verify_skill.sh "$skill/assets/linux-x86_64/qualityprobe-cli" "$GITHUB_SHA"
-          tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/qualityprobe/specs.tsv .ai/qualityprobe/evidence.tsv .ai/qualityprobe/runs .ai/qualityprobe/report.txt docs/specs
-          (cd "$RUNNER_TEMP/release" && sha256sum *.tar.gz > SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/release/qualityprobe-cli-acceptance-$tag.tar.gz" \
+            .ai/qualityprobe/specs.tsv .ai/qualityprobe/evidence.tsv .ai/qualityprobe/runs \
+            .ai/qualityprobe/report.txt .ai/qualityprobe/inspection.txt tests/qualityprobe/case-plan.tsv docs/specs
+          (cd "$RUNNER_TEMP/release" && sha256sum -- *.tar.gz > SHA256SUMS)
           mkdir -p "$RUNNER_TEMP/pages"
           sed -e "s|@TAG@|$tag|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" site/index.html > "$RUNNER_TEMP/pages/index.html"
           cp .ai/qualityprobe/report.txt "$RUNNER_TEMP/pages/report.txt"
@@ -183,7 +198,11 @@ jobs:
             (cd "$prior" && sha256sum -c SHA256SUMS)
             tar -xOzf "$prior/qualityprobe-cli-acceptance-$tag.tar.gz" .ai/qualityprobe/report.txt > "$RUNNER_TEMP/pages/report.txt"
           else
-            gh release create "$tag" --verify-tag --title "qualityprobe-cli $tag" --generate-notes "$RUNNER_TEMP/release/"*
+            notes=(--generate-notes)
+            if [[ -s "docs/releases/$tag.md" ]]; then
+              notes=(--notes-file "docs/releases/$tag.md")
+            fi
+            gh release create "$tag" --verify-tag --title "qualityprobe-cli $tag" "${notes[@]}" "$RUNNER_TEMP/release/"*
           fi
       - uses: actions/upload-pages-artifact@v5
         if: github.ref_type == 'tag'
