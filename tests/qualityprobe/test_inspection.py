@@ -214,3 +214,22 @@ def test_replay_never_falls_back_on_bad_evidence(tmp_path):
     legacy.write_text("A\tcheck\tpass\n", encoding="utf-8")
     assert "header" in run(tmp_path, "coverage", "--design", new, "--evidence", legacy, code=2)
     assert batch(tmp_path) == valid and "Coverage: 1/1" in run(tmp_path, "coverage", "--design", new)
+
+
+@pytest.mark.spec("AUD-08")
+def test_replay_preserves_the_exact_design_filename(tmp_path):
+    original = baseline(tmp_path, "v1", [("A", "cap")])
+    design = original.rename(original.with_name(" contract.spec.md"))
+    index = archive(tmp_path, design, "r1", ["A"]) / "evidence.tsv"
+    live = run(tmp_path, "coverage", "--design", design)
+    replay = ["coverage", "--evidence", index, "--design"]
+    assert run(tmp_path, *replay, design) == live
+    assert "source\t contract.spec.md § Product" in live
+    assert run(tmp_path, "inspect", design, design, "--revision", "r1", "--evidence", index).endswith(live)
+    # A non-canonical row order or CRLF requires parsing the original path too.
+    copy = tmp_path / "export.tsv"
+    copy.write_bytes((index.parent / "specs.tsv").read_bytes().replace(b"\n", b"\r\n"))
+    assert "Design matched" in run(tmp_path, "specs", "check", design, copy)
+    design.rename(original)
+    assert "source_doc" in run(tmp_path, *replay, original, code=2)
+    assert "source_doc" in run(tmp_path, "specs", "check", original, copy, code=2)

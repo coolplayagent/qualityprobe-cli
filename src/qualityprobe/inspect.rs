@@ -1,11 +1,12 @@
 use coverage::domain::Specification;
+use coverage::implementation::{self, Disposition, Review};
 use coverage::infrastructure::WORKSPACE;
 use coverage::{audit, design, inspection};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
 
-const USAGE: &str = "qualityprobe-cli inspect BEFORE_DESIGN DESIGN --revision BUILD_ID [--evidence EVIDENCE.tsv] [--decisions DECISIONS.tsv] [--require-decisions] [--case-plan FILE] [--problems-only]";
+const USAGE: &str = "qualityprobe-cli inspect BEFORE_DESIGN DESIGN --revision BUILD_ID [--evidence EVIDENCE.tsv] [--decisions DECISIONS.tsv] [--require-decisions] [--case-plan FILE] [--implementation FILE --mapping FILE [--code-root DIR]] [--problems-only]";
 
 fn show_spec(out: &mut impl Write, side: &str, spec: &Specification) -> std::io::Result<()> {
     let source = spec.source.as_ref().expect("inspected design has a source");
@@ -14,6 +15,52 @@ fn show_spec(out: &mut impl Write, side: &str, spec: &Specification) -> std::io:
         "  {side}\t{}\t{} § {}\t{}",
         spec.id, source.document, source.section, spec.expectation
     )
+}
+
+fn show_review(
+    out: &mut impl Write,
+    review: &Review<'_>,
+    confirmed: usize,
+    problems_only: bool,
+) -> std::io::Result<()> {
+    let mapped = review
+        .behaviors
+        .iter()
+        .filter(|b| !matches!(b.disposition, Disposition::Unmapped))
+        .count();
+    writeln!(
+        out,
+        "Implementation links: {}/{confirmed}",
+        confirmed - review.missing.len()
+    )?;
+    writeln!(out, "Mapped behaviors: {mapped}/{}", review.behaviors.len())?;
+    for spec in &review.missing {
+        writeln!(
+            out,
+            "MISSING_IMPLEMENTATION\t{}\t{}",
+            spec.id, spec.expectation
+        )?;
+        show_spec(out, "design", spec)?;
+    }
+    for b in &review.behaviors {
+        let (label, target) = match &b.disposition {
+            Disposition::Aligned(_) if problems_only => continue,
+            Disposition::Aligned(spec) => ("IMPLEMENTATION_ALIGNED", spec.id.as_str()),
+            Disposition::Conflict(spec) => ("IMPLEMENTATION_CONFLICT", spec.id.as_str()),
+            Disposition::Pending(spec) => ("IMPLEMENTATION_PENDING", spec.id.as_str()),
+            Disposition::Excluded(reason) => ("IMPLEMENTATION_EXCLUDED", reason.as_str()),
+            Disposition::Unmapped => ("UNMAPPED_BEHAVIOR", "-"),
+        };
+        writeln!(
+            out,
+            "{label}\t{}\t{target}\t{}\t{}",
+            b.id, b.location, b.observation
+        )?;
+        if let Disposition::Conflict(spec) | Disposition::Pending(spec) = b.disposition {
+            show_spec(out, "design", spec)?;
+        }
+    }
+    Ok(())
 }
 
 pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
@@ -28,6 +75,9 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
     let mut evidence = None;
     let mut decisions = None;
     let mut case_plan = None;
+    let mut inventory = None;
+    let mut mapping = None;
+    let mut code_root = None;
     let mut require_decisions = false;
     let mut problems_only = false;
     let mut flags = flags.iter();
@@ -51,6 +101,9 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             }
             Some("--evidence") if evidence.is_none() => evidence = Some(Path::new(value)),
             Some("--case-plan") if case_plan.is_none() => case_plan = Some(Path::new(value)),
+            Some("--implementation") if inventory.is_none() => inventory = Some(Path::new(value)),
+            Some("--mapping") if mapping.is_none() => mapping = Some(Path::new(value)),
+            Some("--code-root") if code_root.is_none() => code_root = Some(Path::new(value)),
             Some("--decisions") if decisions.is_none() => decisions = Some(Path::new(value)),
             _ => return Err(USAGE.into()),
         }
@@ -59,6 +112,21 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
     let default_evidence = Path::new(WORKSPACE).join("evidence.tsv");
     let evidence = evidence.unwrap_or(&default_evidence);
     let current = design::load(Path::new(design_path))?;
+    let review = match (inventory, mapping, code_root) {
+        (None, None, None) => None,
+        (Some(inventory), Some(mapping), root) => Some(implementation::review(
+            &current,
+            revision,
+            root.unwrap_or(Path::new(".")),
+            inventory,
+            mapping,
+        )?),
+        _ => {
+            return Err(format!(
+                "implementation review requires both --implementation and --mapping\n{USAGE}"
+            ))
+        }
+    };
     let previous = (before_path != design_path)
         .then(|| design::load(Path::new(before_path)))
         .transpose()?;
@@ -117,6 +185,9 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
         evidence.display()
     )
     .map_err(write)?;
+    if let Some(review) = &review {
+        show_review(out, review, confirmed(&current), problems_only).map_err(write)?;
+    }
     if let Some(archive) = archive {
         writeln!(out, "Archive: {}", archive.directory.display()).map_err(write)?;
         writeln!(out, "Archived revision: {}", archive.revision).map_err(write)?;
@@ -146,7 +217,9 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
             )
             .map_err(write)?;
             return Ok(u8::from(
-                !totals.complete() || (require_decisions && provided < required),
+                !totals.complete()
+                    || (require_decisions && provided < required)
+                    || review.as_ref().is_some_and(|r| !r.complete()),
             ));
         }
     } else {

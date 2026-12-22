@@ -61,6 +61,10 @@ const FEATURES: &[(&str, &str)] = &[
         "inspect.require-decisions.v1",
         "Require decision references when confirmed specifications change or disappear",
     ),
+    (
+        "inspect.implementation.v1",
+        "Check implementation observations against confirmed and pending design requirements",
+    ),
     ("coverage.replay.v1", "Replay an archived acceptance run"),
     (
         "coverage.evidence.v1",

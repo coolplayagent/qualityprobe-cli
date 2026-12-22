@@ -2,7 +2,7 @@
 use crate::application::Assessment;
 use crate::design;
 use crate::domain::{Binding, Report, Specification};
-use crate::infrastructure::{contents, digest, file_digest, rows, write_atomic};
+use crate::infrastructure::{contents, digest, file_digest, rows, snapshot_rows, write_atomic};
 use crate::junit;
 use crate::plan::{self, CasePlan, Reconciliation};
 use std::collections::BTreeMap;
@@ -255,12 +255,7 @@ fn replay(
         Some(_) => {
             return Err("archived specifications differ from the current design baseline".into())
         }
-        None => rows(
-            &dir.join("specs.tsv"),
-            &snapshot,
-            Some(design::SPEC_HEADER),
-            |f| Ok(design::from_fields(f)),
-        )?,
+        None => snapshot_rows(&dir.join("specs.tsv"), &snapshot)?,
     };
     drop(snapshot);
     let revision = checked_text(

@@ -1,9 +1,9 @@
 ---
 name: qualityprobe-cli
-description: Apply when designing or revising a feature, implementing a change or bug fix, or checking a build before handoff or during a quality audit. Trace observable requirements to their sources, flag unresolved decisions, and verify each confirmed behavior with pytest or JUnit evidence. Check required test cases and report failed or untested behavior against a target build and design baseline.
+description: Apply when designing or revising a feature, implementing a change or bug fix, or checking a build before handoff or during a quality audit. Check design and implementation in both directions, trace observable requirements to sources and code, and verify confirmed behavior with pytest or JUnit evidence. Check required test cases and report failed or untested behavior against a target build and design baseline.
 metadata:
-  short-description: Trace requirements, test confirmed behavior, and identify missing evidence for a build.
-  version: "0.11.0"
+  short-description: Compare design and implementation, test confirmed behavior, and identify gaps for a build.
+  version: "0.12.0"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -19,8 +19,8 @@ metadata:
 | Stage | Work and deliverables |
 |---|---|
 | Design or revision | Locate and freeze the source. Give independently testable outcomes separate IDs. Review the source for omissions and deliver the checked baseline, citations, and open decisions. |
-| Implementation, fix, or refactor | Find the affected IDs and expectations. [Build any missing requirements table](#recover-a-missing-requirements-table). Select required cases, run named assertions through real entry points, and replay the same batch. Report failures, gaps, and evidence paths. |
-| Handoff or quality audit | Match the design, build, and batch. Report Coverage, Reach, failed and missing IDs, and evidence paths. List pending decisions separately. Identify any evidence needed to assess the requested build. |
+| Implementation, fix, or refactor | [Inventory implementation behavior](#compare-implementation-and-design). [Recover missing requirements](#recover-a-missing-requirements-table) and reconcile both directions. Select required cases, run named assertions through real entry points, and replay the same batch. Report failures, gaps, and evidence paths. |
+| Handoff or quality audit | Match the design, implementation review, build, and batch. Report Coverage, Reach, failed and missing IDs, and evidence paths. List pending decisions separately. Identify any evidence needed to assess the requested build. |
 
 Keep all generated files under `.ai/qualityprobe/` at the consumer project root. Treat original designs, existing tests, and native reports as inputs. Put derived tables in `design/`, new tests in `tests/`, and defect comparisons in `challenges/` under that directory. Use separate subdirectories for independent features or concurrent tasks.
 
@@ -33,6 +33,14 @@ Start with the project root, the feature name, requirement ID, or behavior, and 
 Check `codespec/`, `specs/`, submodules, README files, and project indexes. Match the actual text, including documents with custom names, no template, or no requirements table. For CloudDevOps, use `cdo` to retrieve the full Wiki and complete the [nine-chapter review](references/fe-wiki-review.md). Distinguish commitments, placeholders, and explicit exclusions.
 
 Return paths, sections, and reasons for each match. If candidates describe different features, ask one question that separates them. When nothing matches, report the locations and terms searched.
+
+## Compare implementation and design
+
+For a change, consistency review or audit, use the [implementation reviewer](agents/implementation-reviewer.md) even if a table already exists and every test passes. In a fresh session, give the reviewer the scope, entry points, baseline and target source tree first. Save the behavior inventory before comparing it with the requirements and tests.
+
+1. Follow changed and preserved paths through callers, state writes and external effects. Record removed behavior and separate changes absent from the target build. Keep [the inventory and mapping](references/implementation-review.md) under the feature's artifact directory.
+2. Check each confirmed expectation against reachable code. Then account for each observed behavior, including unrequested side effects. Keep the documented expectation when code conflicts. Record code-only behavior as unresolved until the owner decides.
+3. For each discrepancy, supply the smallest distinguishing input and compare expected and observed results at the real entry point. Audit same-name cases for removed or weakened assertions. Report static findings separately from test results. If the implementation or matching build is inaccessible, identify the unverified paths and continue the available checks.
 
 ## Recover a missing requirements table
 
@@ -93,6 +101,7 @@ Run `"$probe" version` and `"$probe" capabilities --format json` offline. The al
 | Export or check required bindings | `cases.plan.v1` |
 | Read the fixed index from `Run evidence` | `verify.run-evidence.v1` |
 | Replay a selected index | `coverage.evidence.v1` |
+| Check the implementation inventory against the design | `inspect.implementation.v1` |
 | Require decision references | `inspect.require-decisions.v1` |
 | Omit passing details | `report.problems-only.v1` |
 
@@ -137,6 +146,7 @@ Identify the previous design, target build, and fixed evidence index. If the pre
   --evidence "$evidence" --case-plan "$artifacts/case-plan.tsv"
 ```
 
+- For [implementation reviews](references/implementation-review.md), add `--implementation "$artifacts/implementation.tsv" --mapping "$artifacts/implementation-map.tsv" --code-root "$code_root"` to `inspect`. Use the exact target tree. Report missing links, unmapped behaviors, conflicts, pending behavior and exclusion reasons even when Coverage is complete. On older CLIs, reconcile both files manually.
 - Omit `--case-plan` if none was approved. On older CLIs, use `coverage "$run/specs.tsv" "$run/evidence.tsv" --design "$design"`. Never substitute a different batch for missing or invalid evidence.
 - Check the build, baseline, and required scope before attributing counts to a target. List affected IDs, reasons for any mismatch, missing evidence, and cases marked `absent`.
 - Report changes to the confirmed denominator. Check removals, reversions to pending, and changed expectations. For `--decisions FILE`, use a TSV headed `spec_id` and `decision_ref`, keyed by the ID on each change. With `--require-decisions`, unresolved required references yield `NEEDS_REVIEW` and exit 1 even when every current test passes. Check the actual decisions separately.

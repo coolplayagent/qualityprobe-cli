@@ -17,6 +17,52 @@ revision=build-42
 
 有多次重跑时，选定具体批次的 `runs/run-…/evidence.tsv`。用 `inspect --evidence` 核对构建并用 [`coverage --evidence`](coverage.md#按固定批次索引复核) 回放同一索引。若遇到原文版本变化，单列尚未核实的新承诺。归档中已有规格的实测计数只能说明该版需求表内的结果。
 
+## 核对设计与实现
+
+本地 `capabilities` 包含 `inspect.implementation.v1` 时可启用。把本次设计对应的目标源码单独固定，检查部署配置、入口、调用方、状态写入和外部副作用。对已有完整需求表的项目同样执行。先让[实现检视者](../skills/qualityprobe-cli/agents/implementation-reviewer.md)独立盘点行为，再交给评审者对照原文和需求表判断。若实现描述了新的规则而设计没有依据，保留待决项，不擅自修改正式预期。
+
+两份 UTF-8 TSV 使用制表符分列。每行的构建标识均与 `--revision` 相同。字段保留首尾空格，不能是空白或含控制字符。表头下可以暂时无行，巡检会据实列出缺口。以下来自[可运行的退款示例](../skills/qualityprobe-cli/references/implementation-review.md#a-passing-suite-misses-a-boundary-and-a-side-effect)。
+
+1. 盘点表 `implementation.tsv` 的每行记录一个可独立观察的行为。编号在这份表内唯一。源码路径相对 `--code-root`，默认使用当前目录。行号从 1 起算，范围包含两端。摘录需在范围内某一行原样出现。
+
+```tsv
+revision	behavior_id	source	anchor	quote	observation
+demo-1	B1	refund.py	L5	return "accepted"	金额小于 100 时接受
+demo-1	B2	refund.py	L2-L3	return "rejected"	金额大于 100 时拒绝
+demo-1	B3	refund.py	L2	if amount > 100:	金额等于 100 时接受
+demo-1	B4	refund.py	L4	events.append("notify")	接受后追加通知
+```
+
+2. 映射表 `implementation-map.tsv` 给每个已评审行为一项归属。同一规格可对应多个行为。这里刻意保留 B4 未归属。
+
+```tsv
+revision	behavior_id	disposition	target
+demo-1	B1	aligned	REF-01
+demo-1	B2	aligned	REF-02
+demo-1	B3	conflict	REF-02
+```
+
+```sh
+"$probe" inspect "$before" "$current" --revision "$revision" --evidence "$evidence" \
+  --implementation "$work/implementation.tsv" --mapping "$work/implementation-map.tsv" \
+  --code-root "$code_root" --problems-only
+```
+
+`evidence` 为本次固定索引，`code_root` 为目标源码根目录。可叠加 `--case-plan` 和裁决选项。省略两份输入时沿用原巡检口径。
+
+| 观察或缺口 | 报告与处理 |
+|---|---|
+| `aligned` 与正式编号相符 | 完整报告列出实现依据。问题视图省略该行。 |
+| `conflict` 违反正式预期 | `IMPLEMENTATION_CONFLICT` 给出代码位置、观察结果、设计位置和预期。按最小反例补测。 |
+| `pending` 对应当前待决编号 | `IMPLEMENTATION_PENDING` 需裁决。单独存在且无关联行为的待决规格仍按原规则单列。 |
+| `excluded` 明确排除 | 在 target 填写范围依据，`IMPLEMENTATION_EXCLUDED` 保留理由供核实。 |
+| 正式编号没有实现依据 | `MISSING_IMPLEMENTATION` 列出编号和预期。复查是否漏查实现路径。 |
+| 盘点表有行为，映射表无对应行 | `UNMAPPED_BEHAVIOR` 列出具体位置与行为，复查原文是否漏列承诺。 |
+
+`Implementation links` 按关联到 aligned 或 conflict 的正式编号去重，分母为当前全部正式编号。`Mapped behaviors` 统计已有处置的行为占全部盘点行为的比例，含待决和排除。二者均衡量核对范围。示例中的 2/2 和 3/4 仍有 B3 冲突和 B4 未归属。任何冲突、关联待决、缺少实现依据或未归属都会令巡检退出 1。实测 Coverage、Reach 仍由匹配批次的断言决定。
+
+CLI 验证给定的行号、摘录、编号、状态和归属完整性。行为的语义、排除理由和代码对应的真实构建由评审者核实。未盘点的分支或摘录以外的变化可能漏检。将两份表、代码版本、巡检报告与固定批次一同保存，复核时显式指定同一组输入。它们独立于验收归档。
+
 ## 阅读基线差异
 
 | 差异 | 如何阅读 |
@@ -57,8 +103,8 @@ EXP-07-Q	FE-42 审核记录第 3 条，兼容期行为留待裁决
 
 | 退出码 | 巡检结果 |
 |---|---|
-| 0 | 目标构建、基线和归档对应，存在正式规格且全部通过，显式要求的清单与裁决出处均符合。 |
-| 1 | 有正式项 FAIL 或 MISSING、无正式项，或缺少匹配的目标证据。`NO_EVIDENCE` 表示指定的索引不存在。`REVISION_MISMATCH` 表示构建编号不符。`BASELINE_MISMATCH` 表示归档与当前设计不符。`CASE_PLAN_MISMATCH` 表示指定必测范围与归档不符。以上四种情况下列出本次仍缺复验的正式编号。启用 `--require-decisions` 后，缺少必要裁决出处也返回 1。 |
-| 2 | 输入无效、归档损坏或校验失败。诊断提供出错路径或原因。 |
+| 0 | 目标构建、基线和归档对应，存在正式规格且全部通过，显式要求的清单、裁决出处及实现检视均符合。 |
+| 1 | 有正式项 FAIL 或 MISSING、无正式项，或缺少匹配的目标证据。`NO_EVIDENCE` 表示指定的索引不存在。`REVISION_MISMATCH` 表示构建编号不符。`BASELINE_MISMATCH` 表示归档与当前设计不符。`CASE_PLAN_MISMATCH` 表示指定必测范围与归档不符。以上四种情况下列出本次仍缺复验的正式编号。启用 `--require-decisions` 后，缺少必要裁决出处也返回 1。启用实现检视时，未解决的实现缺口也返回 1。 |
+| 2 | 输入无效、归档损坏或校验失败。实现检视参数不全、标识重复、版本或编号错误、摘录漂移及代码路径越界也属于输入错误。诊断提供出错路径或原因。 |
 
 当前候选单列 PENDING。可按历史基线、原构建编号及其归档索引再次巡检。直接使用 `coverage` 仍按原有口径离线复核单个批次。

@@ -101,24 +101,86 @@ fn document(root: &Path, source: &str) -> Result<String, String> {
     contents(&file)
 }
 
+#[derive(Default)]
+pub(crate) struct Citations<'a>(BTreeMap<&'a str, Vec<Citation<'a>>>);
+
+impl<'a> Citations<'a> {
+    pub(crate) fn add(
+        &mut self,
+        line: usize,
+        source: &'a str,
+        anchor: &'a str,
+        quote: &'a str,
+    ) -> Result<(), String> {
+        self.0.entry(source).or_default().push(Citation {
+            line,
+            anchor,
+            range: line_range(anchor)?,
+            quote,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn validate(
+        self,
+        root: &Path,
+        trace: &Path,
+        pin: bool,
+    ) -> Result<Fingerprints<'a>, String> {
+        let root = root
+            .canonicalize()
+            .map_err(|e| format!("{}: {e}", root.display()))?;
+        if !root.is_dir() {
+            return Err(format!("expected a source directory: {}", root.display()));
+        }
+        // Group even interleaved references by relative path. At most one full
+        // document and its borrowed line index are retained at any time.
+        let mut fingerprints = Fingerprints::new();
+        for (source, refs) in self.0 {
+            let text = document(&root, source)
+                .map_err(|e| format!("{}:{}: {e}", trace.display(), refs[0].line))?;
+            let last = refs.iter().map(|r| r.range.end).max().unwrap_or(0);
+            let lines: Vec<_> = text.lines().take(last).collect();
+            for citation in refs {
+                let location = || {
+                    format!(
+                        "{}:{}: {source}:{}",
+                        trace.display(),
+                        citation.line,
+                        citation.anchor
+                    )
+                };
+                let selected = lines
+                    .get(citation.range)
+                    .ok_or_else(|| format!("{}: outside the source document", location()))?;
+                if !selected.iter().any(|line| line.contains(citation.quote)) {
+                    return Err(format!(
+                        "{}: quoted text not found: {:?}",
+                        location(),
+                        citation.quote
+                    ));
+                }
+            }
+            if pin {
+                fingerprints.insert(("source", source), digest(text.as_bytes()));
+            }
+        }
+        Ok(fingerprints)
+    }
+}
+
 pub fn check(
     specs: &[Specification],
     root: &Path,
     trace: &Path,
     lock: Option<SourceLock<'_>>,
 ) -> Result<usize, String> {
-    let root = root
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", root.display()))?;
-    if !root.is_dir() {
-        return Err(format!("expected a source directory: {}", root.display()));
-    }
     let mut by_id: HashMap<_, _> = specs
         .iter()
         .map(|s| (s.id.as_str(), (s.pending(), false)))
         .collect();
     let mapping = contents(trace)?;
-    let mut citations: BTreeMap<_, Vec<Citation<'_>>> = BTreeMap::new();
+    let mut citations = Citations::default();
     let checked = numbered_rows(
         trace,
         &mapping,
@@ -139,46 +201,10 @@ pub fn check(
                 "excluded" => {} // The target contains the reviewer's reason for exclusion.
                 _ => return Err(format!("unknown disposition {disposition:?}")),
             }
-            citations.entry(source).or_default().push(Citation {
-                line,
-                anchor,
-                range: line_range(anchor)?,
-                quote,
-            });
-            Ok(())
+            citations.add(line, source, anchor, quote)
         },
     )?;
-    // Group even interleaved references by relative path. At most one full
-    // document and its borrowed line index are retained at any time.
-    let mut fingerprints = Fingerprints::new();
-    for (source, refs) in citations {
-        let text = document(&root, source)
-            .map_err(|e| format!("{}:{}: {e}", trace.display(), refs[0].line))?;
-        let lines: Vec<_> = text.lines().collect();
-        for citation in refs {
-            let location = || {
-                format!(
-                    "{}:{}: {source}:{}",
-                    trace.display(),
-                    citation.line,
-                    citation.anchor
-                )
-            };
-            let selected = lines
-                .get(citation.range)
-                .ok_or_else(|| format!("{}: outside the source document", location()))?;
-            if !selected.iter().any(|line| line.contains(citation.quote)) {
-                return Err(format!(
-                    "{}: quoted text not found: {:?}",
-                    location(),
-                    citation.quote
-                ));
-            }
-        }
-        if lock.is_some() {
-            fingerprints.insert(("source", source), digest(text.as_bytes()));
-        }
-    }
+    let mut fingerprints = citations.validate(root, trace, lock.is_some())?;
     let mut missing: Vec<_> = by_id
         .into_iter()
         .filter_map(|(id, (_, cited))| (!cited).then_some(id))

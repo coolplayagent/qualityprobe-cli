@@ -6,6 +6,8 @@
 
 转测前先看哪些编号需要修复或补验。转测后发现功能问题，可以用当时的设计、清单和报告追查漏在哪一步。[暂停沙箱的拆分示例](skills/qualityprobe-cli/references/fe-wiki-review.md#pause-a-sandbox) · [转测问题单回查](skills/qualityprobe-cli/references/historical-defects.md#investigate-a-defect-found-after-handoff)
 
+**测试全通过时，怎样发现设计与实现仍有出入？** 例如设计规定退款金额达到 100 时拒绝，测试只覆盖 99 和 101。从 [v0.12.0](docs/releases/v0.12.0.md) 起，可用 skill 先盘点实际代码路径，再按规格核对。若实现只拒绝大于 100 的退款，评审者可登记边界冲突。额外发送通知的行为如果没有设计归属，也会被单独列出。即使实测覆盖率为 2/2，巡检仍返回 1。[运行退款示例](skills/qualityprobe-cli/references/implementation-review.md#a-passing-suite-misses-a-boundary-and-a-side-effect) · [双向检视与报告](docs/inspection.md#核对设计与实现)
+
 开发者可以从[原文与规格复核](skills/qualityprobe-cli/references/source-review.md)、[两版巡检](docs/inspection.md)和[设计评审盲测](evals/README.md)进入相应流程。
 
 ## 第一次使用

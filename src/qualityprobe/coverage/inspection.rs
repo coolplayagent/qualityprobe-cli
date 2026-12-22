@@ -1,7 +1,7 @@
 //! Compare acceptance baselines using their declared specification identities.
 use crate::domain::Specification;
 use crate::infrastructure::{contents, rows};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 pub struct Change<'a> {
@@ -26,11 +26,19 @@ impl Change<'_> {
 }
 
 pub fn compare<'a>(before: &'a [Specification], after: &'a [Specification]) -> Vec<Change<'a>> {
-    if before == after {
+    // Most revisions preserve ID order. Compare these without building indexes.
+    if std::ptr::eq(before, after) {
         return Vec::new();
     }
-    let old_ids: BTreeSet<_> = before.iter().map(|s| s.id.as_str()).collect();
-    let mut remaining: BTreeMap<_, _> = after.iter().map(|s| (s.id.as_str(), s)).collect();
+    if before.len() == after.len() && before.iter().zip(after).all(|(a, b)| a.id == b.id) {
+        return before
+            .iter()
+            .zip(after)
+            .filter_map(|(old, new)| change(old, Some(new)))
+            .collect();
+    }
+    let old_ids: HashSet<_> = before.iter().map(|s| s.id.as_str()).collect();
+    let mut remaining: HashMap<_, _> = after.iter().map(|s| (s.id.as_str(), s)).collect();
     let mut changes = Vec::new();
     for old in before {
         // Exact identities take precedence when a project declares both X and X-Q.
@@ -46,26 +54,34 @@ pub fn compare<'a>(before: &'a [Specification], after: &'a [Specification]) -> V
                 remaining.remove(peer.as_str())
             }
         });
-        let kind = match current {
-            None => "REMOVED",
-            Some(new) if !old.pending() && new.pending() => "TO_PENDING",
-            Some(new) if old.pending() && !new.pending() => "CONFIRMED",
-            Some(new) if old.expectation != new.expectation => "EXPECTATION_CHANGED",
-            Some(new) if old.id != new.id => "ID_CHANGED",
-            _ => continue,
-        };
-        changes.push(Change {
-            kind,
-            before: Some(old),
-            after: current,
-        });
+        if let Some(item) = change(old, current) {
+            changes.push(item);
+        }
     }
-    changes.extend(remaining.into_values().map(|new| Change {
+    let mut added: Vec<_> = remaining.into_values().collect();
+    added.sort_unstable_by_key(|s| &s.id);
+    changes.extend(added.into_iter().map(|new| Change {
         kind: "ADDED",
         before: None,
         after: Some(new),
     }));
     changes
+}
+
+fn change<'a>(old: &'a Specification, current: Option<&'a Specification>) -> Option<Change<'a>> {
+    let kind = match current {
+        None => "REMOVED",
+        Some(new) if !old.pending() && new.pending() => "TO_PENDING",
+        Some(new) if old.pending() && !new.pending() => "CONFIRMED",
+        Some(new) if old.expectation != new.expectation => "EXPECTATION_CHANGED",
+        Some(new) if old.id != new.id => "ID_CHANGED",
+        _ => return None,
+    };
+    Some(Change {
+        kind,
+        before: Some(old),
+        after: current,
+    })
 }
 
 pub fn decisions(path: &Path) -> Result<BTreeMap<String, String>, String> {

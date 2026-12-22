@@ -18,7 +18,7 @@ qualityprobe-cli specs trace DESIGN SOURCE_ROOT TRACE.tsv [--write-lock FILE | -
 qualityprobe-cli cases export EVIDENCE.tsv [--output FILE]
 qualityprobe-cli verify --design DESIGN [--tests PATH] [--junit XML ...] [--revision BUILD_ID] [--case-plan FILE] [--binding single|shared] [--artifacts DIR] [--problems-only]
 qualityprobe-cli challenge SPEC_ID DESIGN TEST.py BEFORE_TARGET AFTER_TARGET [--preserve SPEC_ID ...] [--artifacts DIR]
-qualityprobe-cli inspect BEFORE_DESIGN DESIGN --revision BUILD_ID [--evidence EVIDENCE.tsv] [--decisions DECISIONS.tsv] [--require-decisions] [--case-plan FILE] [--problems-only]
+qualityprobe-cli inspect BEFORE_DESIGN DESIGN --revision BUILD_ID [--evidence EVIDENCE.tsv] [--decisions DECISIONS.tsv] [--require-decisions] [--case-plan FILE] [--implementation FILE --mapping FILE [--code-root DIR]] [--problems-only]
 qualityprobe-cli coverage --design DESIGN [--artifacts DIR | --evidence EVIDENCE.tsv] [--problems-only]
 qualityprobe-cli coverage SPECS.tsv EVIDENCE.tsv [--design DESIGN] [--problems-only]
 Exit 0: complete, 1: incomplete or failed acceptance, 2: invalid input or command error.";

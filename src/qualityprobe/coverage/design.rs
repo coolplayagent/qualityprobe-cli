@@ -96,7 +96,12 @@ pub fn load(root: &Path) -> Result<Vec<Specification>, String> {
             .ok_or("invalid source path")?
             .replace(std::path::MAIN_SEPARATOR, "/");
         let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        specs.extend(parse_document(&name, &text).map_err(|e| format!("{name}: {e}"))?);
+        let parsed = parse_document(&name, &text).map_err(|e| format!("{name}: {e}"))?;
+        if specs.is_empty() {
+            specs = parsed;
+        } else {
+            specs.extend(parsed);
+        }
     }
     if specs.is_empty() {
         return Err(format!(
@@ -230,6 +235,39 @@ fn read_table(
     Ok(())
 }
 
+// Large generated baselines often end with one contiguous, pipe-delimited
+// table. The Markdown parser builds a tree for every inline span, but we
+// already read the original cells ourselves. Keep the first row in the tree
+// and only elide unambiguous continuations of a verified top-level table.
+fn table_prefix(text: &str) -> Option<&str> {
+    let (_, tail) = text.rsplit_once(MARKER)?;
+    let table = tail.strip_prefix("\n\n")?;
+    let rest = table.splitn(4, '\n').nth(3)?;
+    let prefix = &text[..text.len() - rest.len()];
+    if rest.len() < prefix.len()
+        || !table.starts_with('|')
+        || rest.contains('\r')
+        || !rest
+            .lines()
+            .all(|line| line.starts_with('|') && line.ends_with('|') && line.len() > 1)
+    {
+        return None;
+    }
+    // Fences, HTML blocks, containers and malformed tables must still take
+    // the regular parser path. Bound the extra parse to a small prefix.
+    match Parser::new_ext(prefix, Options::ENABLE_TABLES)
+        .into_offset_iter()
+        .last()?
+    {
+        (Event::End(TagEnd::Table), range)
+            if range.start == text.len() - table.len() && range.end == prefix.len() =>
+        {
+            Some(prefix)
+        }
+        _ => None,
+    }
+}
+
 pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, String> {
     let mut specs = Vec::new();
     // The Markdown parser can split a CRLF HTML marker into extra events.
@@ -242,7 +280,8 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
         text
     };
     let mut headings: Vec<(usize, String)> = Vec::new();
-    let mut events = Parser::new_ext(text, Options::ENABLE_TABLES).into_offset_iter();
+    let parsed = table_prefix(text).unwrap_or(text);
+    let mut events = Parser::new_ext(parsed, Options::ENABLE_TABLES).into_offset_iter();
     let mut marked = false;
     // Count only the new prefix since the last diagnostic. Empty Wiki headings
     // can number in the thousands in a single exported document.
@@ -258,7 +297,12 @@ pub fn parse_document(doc: &str, text: &str) -> Result<Vec<Specification>, Strin
                         .map(|(_, s)| s.as_str())
                         .collect::<Vec<_>>()
                         .join(" / ");
-                    read_table(doc, &section, &text[range], &mut specs)?;
+                    let end = if range.end == parsed.len() {
+                        text.len()
+                    } else {
+                        range.end
+                    };
+                    read_table(doc, &section, &text[range.start..end], &mut specs)?;
                     marked = false;
                 }
                 _ => return Err("requirements marker must be followed by a Markdown table".into()),
@@ -359,6 +403,39 @@ mod tests {
             parse_document("spec.md", &english.replace("Module", "Unknown")).unwrap_err(),
             "Export: expected table columns ID | Module | Description"
         );
+    }
+
+    #[test]
+    fn dense_table_rows_match_full_markdown_with_gaps_and_examples() {
+        let text = format!(
+            "# API\n## Refunds\n{TABLE}{}",
+            (0..500)
+                .map(|i| format!("| T{i} | demo | `{i}` \\| 中 |\n"))
+                .collect::<String>()
+        );
+        let parse = |s: &str| parse_document("contract.md", s);
+        assert!(table_prefix(&text).is_some());
+        let full = format!("{text}\nAfter the table.\n");
+        assert!(table_prefix(&full).is_none());
+        let expected = parse(&full).unwrap();
+        assert_eq!(expected.len(), 501);
+        assert_eq!(parse(&text).unwrap(), expected);
+        assert_eq!(parse(&text.replace('\n', "\r\n")).unwrap(), expected);
+        assert_eq!(parse(text.trim_end()).unwrap(), expected);
+        for extra in [
+            "| x | missing |",
+            "| | m | no ID |",
+            "| x | m | extra | cell |",
+        ] {
+            let bad = format!("{text}{extra}");
+            assert!(parse(&bad).is_err());
+            assert_eq!(parse(&bad), parse(&format!("{bad}\n\nAfter.")));
+        }
+        for prefix in ["~~~markdown\n", "<pre>\n", "<script>\n"] {
+            let example = format!("{prefix}{text}");
+            assert!(table_prefix(&example).is_none());
+            assert_eq!(parse(&example), parse(&format!("{prefix}{full}")));
+        }
     }
 
     #[test]

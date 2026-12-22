@@ -4,6 +4,7 @@ pub mod audit;
 pub mod challenge;
 pub mod design;
 pub mod domain;
+pub mod implementation;
 pub mod infrastructure;
 pub mod inspection;
 mod junit;

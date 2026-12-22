@@ -110,6 +110,8 @@ fn installed_guides_resolve_inside_the_package() {
         "agents/design-spec-locator.md",
         "agents/design-constraint-reviewer.md",
         "agents/functional-acceptance.md",
+        "agents/implementation-reviewer.md",
+        "references/implementation-review.md",
         "agents/source-reviewer.md",
         "references/case-plan.md",
         "references/source-review.md",

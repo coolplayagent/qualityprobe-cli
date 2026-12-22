@@ -66,6 +66,19 @@ pub(crate) fn numbered_rows<'a, T, const N: usize>(
     header: Option<&str>,
     mut parse: impl FnMut(usize, [&'a str; N]) -> Result<T, String>,
 ) -> Result<Vec<T>, String> {
+    literal_rows(path, text, header, |line, fields| {
+        parse(line, fields.map(str::trim))
+    })
+}
+
+/// Preserve significant whitespace in build identifiers, paths and code excerpts.
+/// Only blank fields are rejected. Existing imports trim at their own boundary.
+pub(crate) fn literal_rows<'a, T, const N: usize>(
+    path: &Path,
+    text: &'a str,
+    header: Option<&str>,
+    mut parse: impl FnMut(usize, [&'a str; N]) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
     let mut lines = text
         .lines()
         .enumerate()
@@ -88,9 +101,9 @@ pub(crate) fn numbered_rows<'a, T, const N: usize>(
                 ));
             }
             let invalid = || format!("{}: expected {N} nonempty tab-separated fields", location());
-            let mut values = line.split('\t').map(str::trim);
+            let mut values = line.split('\t');
             let fields = std::array::from_fn(|_| values.next().unwrap_or_default());
-            if values.next().is_some() || fields.contains(&"") {
+            if values.next().is_some() || fields.iter().any(|s| s.trim().is_empty()) {
                 return Err(invalid());
             }
             parse(index + 1, fields).map_err(|error| format!("{}: {error}", location()))
@@ -111,9 +124,7 @@ pub fn read_specs(path: &Path, design_path: Option<&Path>) -> Result<Vec<Specifi
         if text == design::export(&expected)? {
             return Ok(expected);
         }
-        let specs = rows(path, &text, Some(SPEC_HEADER), |f| {
-            Ok(design::from_fields(f))
-        })?;
+        let specs = snapshot_rows(path, &text)?;
         design::check(&expected, &specs)?;
         return Ok(specs);
     }
@@ -130,6 +141,25 @@ pub fn read_specs(path: &Path, design_path: Option<&Path>) -> Result<Vec<Specifi
             source: None,
         })
     })
+}
+
+/// A source path identifies the original file. A leading space can distinguish
+/// two different documents even though Markdown trims table cell padding.
+pub(crate) fn snapshot_rows(path: &Path, text: &str) -> Result<Vec<Specification>, String> {
+    literal_rows(
+        path,
+        text,
+        Some(SPEC_HEADER),
+        |_, [id, doc, section, module, description]| {
+            Ok(design::from_fields([
+                id.trim(),
+                doc,
+                section.trim(),
+                module.trim(),
+                description.trim(),
+            ]))
+        },
+    )
 }
 
 pub fn read_evidence(path: &Path) -> Result<Vec<Evidence>, String> {

@@ -9,6 +9,7 @@ AUD-06	pytest		tests/qualityprobe/test_inspection.py::test_required_decisions_ar
 AUD-07	pytest		tests/qualityprobe/test_inspection.py::test_inspection_counts_only_applicable_decision_references
 AUD-08	pytest		tests/qualityprobe/test_inspection.py::test_replay_never_falls_back_on_bad_evidence
 AUD-08	pytest		tests/qualityprobe/test_inspection.py::test_replay_only_the_selected_evidence_index
+AUD-08	pytest		tests/qualityprobe/test_inspection.py::test_replay_preserves_the_exact_design_filename
 CLI-01	pytest		tests/qualityprobe/test_acceptance.py::test_standalone_version
 CLI-02	pytest		tests/qualityprobe/test_acceptance.py::test_offline_capabilities
 COV-01	pytest		tests/qualityprobe/test_acceptance.py::test_legacy_evidence_order
@@ -19,6 +20,13 @@ COV-04	pytest		tests/qualityprobe/test_inspection.py::test_problem_view_is_a_los
 DIST-01	pytest		tests/qualityprobe/test_acceptance.py::test_consumer_without_build_tools
 GO-01	pytest		tests/qualityprobe/test_go_junit.py::test_go_blocks_and_native_results_match_the_collected_plan
 GTEST-01	pytest		tests/qualityprobe/test_native_junit.py::test_real_report_preserves_case_identity_and_outcome[gtest]
+IMPL-01	pytest		tests/qualityprobe/test_implementation.py::test_links_count_distinct_confirmed_specifications
+IMPL-02	pytest		tests/qualityprobe/test_implementation.py::test_unmapped_behavior_and_exclusion_are_visible
+IMPL-03	pytest		tests/qualityprobe/test_implementation.py::test_conflicts_and_pending_behaviors_block_green_evidence
+IMPL-04	pytest		tests/qualityprobe/test_implementation.py::test_invalid_implementation_tables_and_options_are_rejected
+IMPL-05	pytest		tests/qualityprobe/test_implementation.py::test_code_citations_are_checked_for_every_behavior
+IMPL-06	pytest		tests/qualityprobe/test_implementation.py::test_static_review_and_runtime_gates_are_independent
+IMPL-07	pytest		tests/qualityprobe/test_acceptance.py::test_refund_review_exposes_a_missed_boundary_and_side_effect
 JAVA-01	pytest		tests/qualityprobe/test_native_junit.py::test_real_report_preserves_case_identity_and_outcome[java]
 JEST-01	pytest		tests/qualityprobe/test_native_junit.py::test_real_report_preserves_case_identity_and_outcome[node]
 NATIVE-01	pytest		tests/qualityprobe/test_native_junit.py::test_distinct_class_and_case_pairs_survive_native_import

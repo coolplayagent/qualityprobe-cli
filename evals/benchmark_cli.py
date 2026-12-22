@@ -13,7 +13,7 @@ from pathlib import Path
 HEADER = "# Product\n\n<!-- qualityprobe:requirements -->\n\n| ID | Module | Description |\n|---|---|---|\n"
 
 
-def prepare(root, size, shards, payload):
+def prepare(root, size, shards, payload, cases):
     design = root / "contract.spec.md"
     design.write_text(HEADER + "".join(f"| R{i} | ledger | Return amount {i} |\n" for i in range(size)),
                       encoding="utf-8")
@@ -29,7 +29,7 @@ def prepare(root, size, shards, payload):
                                   encoding="utf-8")
     reports = []
     for shard in range(shards):
-        group = range(shard, size, shards)
+        group = range(shard, cases, shards)
         path = root / f"shard-{shard}.xml"
         with path.open("w", encoding="utf-8") as stream:
             stream.write(f'<testsuite tests="{len(group)}"><properties>'
@@ -37,10 +37,22 @@ def prepare(root, size, shards, payload):
                          f'<property name="qualityprobe.collected" value="{len(group)}"/></properties>')
             for i in group:
                 stream.write(f'<testcase classname="account" name="check-{i}"><properties>'
-                             f'<property name="spec_id" value="R{i}"/></properties></testcase>')
+                             f'<property name="spec_id" value="R{i % size}"/></properties></testcase>')
             stream.write("<system-out>" + "x" * payload + "</system-out></testsuite>")
         reports.extend(["--junit", path.name])
     return reports
+
+
+def prepare_review(root, size):
+    with (root / "ledger.py").open("w", encoding="utf-8") as code, \
+         (root / "implementation.tsv").open("w", encoding="utf-8") as inventory, \
+         (root / "mapping.tsv").open("w", encoding="utf-8") as mapping:
+        inventory.write("revision\tbehavior_id\tsource\tanchor\tquote\tobservation\n")
+        mapping.write("revision\tbehavior_id\tdisposition\ttarget\n")
+        for i in range(size):
+            code.write(f"def amount_{i}(): return {i}\n")
+            inventory.write(f"bench\tB{i}\tledger.py\tL{i+1}\treturn {i}\tReturns {i}\n")
+            mapping.write(f"bench\tB{i}\taligned\tR{i}\n")
 
 
 def measure(root, binary, args):
@@ -58,7 +70,8 @@ def measure(root, binary, args):
 
 def benchmark(options, root):
     size = options.specs
-    reports = prepare(root, size, options.shards, options.payload_kib * 1024)
+    cases = options.cases_per_spec * size
+    reports = prepare(root, size, options.shards, options.payload_kib * 1024, cases)
     design = "contract.spec.md"
     selector = ["--design", design]
     export = ["specs", "export", design]
@@ -84,12 +97,16 @@ def benchmark(options, root):
     if len(set(binaries)) != len(binaries):
         raise ValueError("builds must be different paths")
     by_build = {binary: commands.copy() for binary in binaries}
+    if options.implementation:
+        prepare_review(root, size)
+        by_build[binaries[-1]]["inspect_implementation"] = [
+            *commands["inspect_diff"], "--implementation", "implementation.tsv", "--mapping", "mapping.tsv"]
     plan = b""
     if options.guarded:
         # Only the last binary needs the new capabilities. Construct required
         # identities independently, before executing any of the measured runs.
         plan = ("spec_id\trunner\tclassname\tname\n" + "".join(sorted(
-            f"R{i}\tjunit\taccount\tcheck-{i}\n" for i in range(size)))).encode()
+            f"R{i % size}\tjunit\taccount\tcheck-{i}\n" for i in range(cases)))).encode()
         (root / "plan.tsv").write_bytes(plan)
         measure(root, binaries[-1], [*commands["trace"], "--write-lock", "source-lock.tsv"])
         by_build[binaries[-1]].update({
@@ -116,10 +133,18 @@ def benchmark(options, root):
                     raise ValueError(f"{name}: unexpected coverage")
                 if name in {"verify", "verify_planned"} and output.count(b"\nPASS\tR") != size:
                     raise ValueError("unexpected number of passed specifications")
-                if name in {"inspect_diff", "inspect_planned"} and b"EXPECTATION_CHANGED\tR0\n" not in output:
+                if name == "inspect_implementation":
+                    counts = f"Implementation links: {size}/{size}\nMapped behaviors: {size}/{size}\n".encode()
+                    if counts not in output or output.count(b"\nIMPLEMENTATION_ALIGNED\t") != size:
+                        raise ValueError("incomplete implementation review")
+                    if hashlib.sha256(output[output.index(prefix):]).hexdigest() != expected["verify"]:
+                        raise ValueError("implementation review changed the runtime verdict")
+                if name == "verify" and output.count(b"\n  pass\t") != cases:
+                    raise ValueError("unexpected number of passed cases")
+                if name.startswith("inspect_") and b"EXPECTATION_CHANGED\tR0\n" not in output:
                     raise ValueError("expected a changed specification")
                 if name.endswith("_planned") or name == "coverage_problems":
-                    if f"Required bindings present: {size}/{size}\n".encode() not in output:
+                    if f"Required bindings present: {cases}/{cases}\n".encode() not in output:
                         raise ValueError(f"{name}: missing required bindings")
                 if name == "coverage_problems" and b"PASS\t" in output:
                     raise ValueError("unexpected passing details")
@@ -146,7 +171,7 @@ def benchmark(options, root):
                   "max_rss_kib": max(v[1] for v in values), "output_bytes": sizes[key],
                   "samples_ms_kib": values}
             for key, values in metrics.items()}}
-    return {"host": platform.platform(), "specs": size, "shards": options.shards,
+    return {"host": platform.platform(), "specs": size, "cases": cases, "shards": options.shards,
             "payload_kib_per_shard": options.payload_kib, "samples": options.samples,
             "normalized_sha256": expected, "builds": results}
 
@@ -155,14 +180,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binaries", nargs="+", type=Path)
     parser.add_argument("--specs", type=int, default=10000)
+    parser.add_argument("--cases-per-spec", type=int, default=1)
+    parser.add_argument("--implementation", action="store_true", help="measure code review on the last binary")
     parser.add_argument("--shards", type=int, default=10)
     parser.add_argument("--payload-kib", type=int, default=0)
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--pytest", action="store_true", help="also time one Python example")
     parser.add_argument("--guarded", action="store_true", help="measure extra guards on the last binary")
     args = parser.parse_args()
-    if min(args.samples, args.specs, args.shards) < 1 or args.payload_kib < 0 or args.shards > args.specs:
-        parser.error("expected positive samples, 1 <= shards <= specs and nonnegative payload")
+    if min(args.samples, args.specs, args.shards, args.cases_per_spec) < 1 or args.payload_kib < 0 or args.shards > args.specs:
+        parser.error("expected positive samples and cases per spec, 1 <= shards <= specs and nonnegative payload")
     work = Path(".ai/qualityprobe/benchmarks")
     work.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=work) as directory:

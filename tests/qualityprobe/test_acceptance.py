@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from runpy import run_path
 
 import pytest
 from hypothesis import given, settings, strategies as st
@@ -81,7 +82,7 @@ def test_offline_capabilities(tmp_path):
             "verify.junit.v1", "verify.binding.single.v1", "verify.binding.shared.v1",
             "coverage.replay.v1", "coverage.evidence.v1", "coverage.legacy-tsv.v1", "challenge.v1", "cases.plan.v1",
             "report.problems-only.v1", "inspect.require-decisions.v1", "challenge.preserve.v1",
-            "inspect.baseline.v1", "workspace.artifacts.v1"} <= set(ids)
+            "inspect.baseline.v1", "inspect.implementation.v1", "workspace.artifacts.v1"} <= set(ids)
     human = run(tmp_path, "capabilities", isolated=True)
     assert human == run(tmp_path, "capabilities", "--format", "table")
     assert all(feature in human for feature in ids)
@@ -89,7 +90,7 @@ def test_offline_capabilities(tmp_path):
     for args, expected in [
         (("cases", "export"), "EVIDENCE.tsv"), (("specs", "trace"), "--check-lock"),
         (("verify",), "--case-plan"), (("coverage",), "--problems-only"),
-        (("inspect",), "--require-decisions"), (("challenge",), "--preserve"),
+        (("inspect",), "--implementation"), (("inspect",), "--require-decisions"), (("challenge",), "--preserve"),
     ]:
         usage = run(tmp_path, *args, "--help", isolated=True)
         assert expected in usage and usage == run(tmp_path, *args, "-h", isolated=True)
@@ -211,6 +212,49 @@ def test_development_baseline_separates_contract_from_observed_change(tmp_path):
     assert re.search(r"^PASS\tEXP-02\t[^\n]*nonzero", live, re.MULTILINE)
     assert re.search(r"^PENDING\tEXP-03-Q\t[^\n]*line ending", live, re.MULTILINE)
     assert run(tmp_path, "coverage", "--design", str(path), code=1) == live
+
+
+@pytest.mark.spec("IMPL-07")
+def test_refund_review_exposes_a_missed_boundary_and_side_effect(tmp_path):
+    guide = skill_reference("implementation-review.md").read_text(encoding="utf-8")
+    work = tmp_path / ".ai/qualityprobe/refund-demo"
+    (work / "tests").mkdir(parents=True)
+    names = ("refund.spec.md", "refund.py", "implementation.tsv", "implementation-map.tsv")
+    blocks = re.findall(r"```(?:markdown|python|tsv)\n(.*?)```", guide, re.S)
+    assert len(blocks) == len(names)
+    for name, text in zip(names, blocks):
+        (work / name).write_text(text, encoding="utf-8")
+    # Verify the shipped example itself. Its consumer tests deliberately overlook this effect.
+    refund = run_path(str(work / "refund.py"))["refund"]
+    events = []
+    assert refund(100, events) == "accepted"
+    assert events == ["notify"]
+    tests = work / "tests/test_refund.py"
+    initial = guide.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    tests.write_text(initial, encoding="utf-8")
+    design = work / names[0]
+    run(tmp_path, "specs", "export", design, "--output", work / "specs.tsv")
+    verify = ["verify", "--design", design, "--revision", "demo-1", "--artifacts", work]
+    first = invoke(tmp_path, *verify)
+    assert "Coverage: 2/2\nReach: 2/2" in first.stdout
+    assert "::test_below" in first.stdout and "::test_above" in first.stdout
+    evidence = work / re.search(r"^Run evidence: (.+)$", first.stderr, re.M)[1]
+    result = run(tmp_path, "inspect", design, design, "--revision", "demo-1", "--evidence", evidence,
+                 "--implementation", work / names[2], "--mapping", work / names[3], "--code-root", work, code=1)
+    assert "IMPLEMENTATION_CONFLICT\tB3\tREF-02\trefund.py:L2" in result
+    assert "UNMAPPED_BEHAVIOR\tB4\t-\trefund.py:L4" in result and "Coverage: 2/2" in result
+
+    tests.write_text(initial + """
+
+@pytest.mark.spec("REF-02")
+def test_boundary():
+    assert refund(100, []) == "rejected"
+""", encoding="utf-8")
+    second = run(tmp_path, *verify, code=1)
+    assert "Coverage: 1/2\nReach: 2/2" in second and "FAIL\tREF-02" in second
+    assert "test_boundary" in second
+    assert run(tmp_path, "coverage", "--design", design, "--artifacts", work, code=1) == second
+    assert "Coverage: 2/2" in run(tmp_path, "coverage", "--design", design, "--evidence", evidence)
 
 
 @pytest.fixture
