@@ -1,3 +1,12 @@
+//! Specification identities, evidence and the rules for evaluating them.
+mod assessment;
+pub(crate) mod changes;
+pub(crate) mod plan;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use assessment::Assessment;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub document: String,
@@ -95,23 +104,19 @@ impl Entry {
     }
 
     pub fn status(&self) -> Status {
-        if self
-            .assertions
-            .iter()
-            .any(|(_, result)| *result == Outcome::Fail)
-        {
-            return Status::Fail;
+        let mut incomplete = !self.absent.is_empty() || self.assertions.is_empty();
+        for (_, outcome) in &self.assertions {
+            match outcome {
+                Outcome::Fail => return Status::Fail,
+                Outcome::Ignored | Outcome::Error => incomplete = true,
+                Outcome::Pass => {}
+            }
         }
-        if !self.absent.is_empty()
-            || self.assertions.is_empty()
-            || self
-                .assertions
-                .iter()
-                .any(|(_, result)| matches!(result, Outcome::Ignored | Outcome::Error))
-        {
-            return Status::Missing;
+        if incomplete {
+            Status::Missing
+        } else {
+            Status::Pass
         }
-        Status::Pass
     }
 }
 

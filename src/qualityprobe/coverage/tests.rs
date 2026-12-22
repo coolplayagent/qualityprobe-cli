@@ -77,7 +77,8 @@ proptest! {
         required in prop::collection::btree_set((0usize..3, 0usize..6), 1..12),
         observed in prop::collection::vec((0usize..3, 0usize..6, 0usize..4), 0..32),
     ) {
-        use super::plan::{CasePlan, Reconciliation};
+        use super::domain::plan::{CasePlan, Reconciliation};
+        use super::infrastructure::plan;
         use std::collections::BTreeSet;
         let ids = ["A", "B", "C"];
         // Include distinct raw identities with the same display label.
@@ -93,7 +94,7 @@ proptest! {
         let specs = specs(&ids);
         let source = format!("spec_id\trunner\tclassname\tname\n{}\n",
             required.iter().map(row).collect::<Vec<_>>().join("\n"));
-        let plan = CasePlan::parse("plan.tsv".as_ref(), &source, &specs).unwrap();
+        let plan = plan::parse("plan.tsv".as_ref(), &source, &specs).unwrap();
         let mut exported = CasePlan::default();
         let mut check = Reconciliation::new(Some(plan), Some(&mut exported));
         let mut evidence = Vec::new();
@@ -109,7 +110,7 @@ proptest! {
         check.finish(&mut report);
         let seen: BTreeSet<_> = observed.iter().map(|&(i, key, _)| (i, key)).collect();
         prop_assert_eq!(report.required_bindings, Some((required.intersection(&seen).count(), required.len())));
-        let exported = exported.export().unwrap();
+        let exported = plan::export(&exported).unwrap();
         prop_assert_eq!(exported.lines().skip(1).map(String::from).collect::<BTreeSet<_>>(),
             required.union(&seen).map(row).collect());
         let mut passes = 0;

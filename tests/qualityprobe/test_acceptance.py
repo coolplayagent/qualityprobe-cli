@@ -126,6 +126,30 @@ def test_invalid_requirements_are_rejected(tmp_path):
         assert run(tmp_path, "specs", "export", ".", code=2).strip()
 
 
+@pytest.mark.spec("SPEC-10")
+def test_export_preserves_every_input_document(tmp_path):
+    docs = tmp_path / "docs"
+    section = docs / "billing"
+    section.mkdir(parents=True)
+    source = design(tmp_path, "A").rename(section / "a.spec.md")
+    notes = docs / "notes.spec.md"
+    notes.write_bytes(b"# Notes without a requirement table\r\n")
+    originals = {path: path.read_bytes() for path in (source, notes)}
+
+    for root, target in [(docs, source), (docs, notes), (source, source),
+                         (docs, section / ".." / notes.name),
+                         (docs, docs / "new" / ".." / notes.name)]:
+        error = invoke(tmp_path, "specs", "export", root, "--output", target, code=2)
+        assert "overwrite" in error.stderr and not error.stdout
+        assert {path: path.read_bytes() for path in originals} == originals
+
+    output = docs / "specs.tsv"
+    output.write_bytes(b"old")
+    run(tmp_path, "specs", "export", docs, "--output", output)
+    assert output.read_text(encoding="utf-8") == run(tmp_path, "specs", "export", docs)
+    assert "A\tbilling/a.spec.md\t" in output.read_text(encoding="utf-8")
+
+
 @pytest.mark.spec("DIST-01")
 def test_consumer_without_build_tools(tmp_path):
     path = design(tmp_path, "A")

@@ -82,13 +82,91 @@ def xml_text(text):
                   lambda match: ascii(match[0])[1:-1], text)
 
 
+def bound_ids(item, confirmed, binding):
+    ids = set()
+    for mark in item.iter_markers("spec"):
+        if mark.kwargs or not mark.args:
+            raise pytest.UsageError(f"{item.nodeid}: spec marker requires specification IDs")
+        for spec_id in mark.args:
+            if not isinstance(spec_id, str) or spec_id not in confirmed:
+                raise pytest.UsageError(f"{item.nodeid}: unknown or pending spec {spec_id!r}")
+            ids.add(spec_id)
+    if binding == "single" and len(ids) > 1:
+        raise pytest.UsageError(f"{item.nodeid}: multiple spec IDs {sorted(ids)} share one "
+                                "testcase result; split into separately named cases with one spec ID each")
+    return sorted(ids)
+
+
+class Case:
+    """One collected node, including every subtest and all three pytest phases."""
+
+    def __init__(self, ids):
+        self.ids = ids
+        self.phases = {}
+        self.observed = False
+
+    def record(self, item, call, report, during_call):
+        # A subtest and its parent share both node ID and phase.
+        phase = self.phases.setdefault(report.when, [])
+        if hasattr(report, "wasxfail") or (
+            report.when == "call" and str(report.longrepr).startswith("[XPASS(strict)]")
+        ):
+            result = "skipped" if during_call else "xfail"
+        elif report.skipped:
+            result = "skipped"
+        elif report.failed:
+            kinds = (failure_kinds(item, call.excinfo.value)
+                     if report.when == "call" and call.excinfo else {"error"})
+            result = "failure" if "failure" in kinds else "error"
+            if len(kinds) > 1:
+                phase.append(("error", "Incomplete exception group"))
+        else:
+            result = "passed"
+        phase.append((result, report.longreprtext))
+
+    def outcomes(self, name):
+        if "setup" not in self.phases or "teardown" not in self.phases:
+            raise ValueError(f"incomplete pytest execution: {name}")
+        if "call" not in self.phases and all(result == "passed" for result, _ in self.phases["setup"]):
+            raise ValueError(f"missing pytest call: {name}")
+
+        outcomes = {}
+        for reports in self.phases.values():
+            for result, detail in reports:
+                outcomes.setdefault(result, []).append(detail)
+        observed = self.observed and "xfail" not in outcomes
+        if "xfail" in outcomes:
+            outcomes.setdefault("skipped", []).extend(outcomes.pop("xfail"))
+        if not observed and outcomes.keys() == {"passed"}:
+            outcomes["skipped"] = ["No passing Python assertion observed during the test call"]
+        return outcomes, observed
+
+    def write(self, suite, name):
+        case = ET.SubElement(suite, "testcase", name=name)
+        props = ET.SubElement(case, "properties")
+        for spec_id in self.ids:
+            ET.SubElement(props, "property", name="spec_id", value=spec_id)
+
+        # The importer expects one primary outcome. Keep additional evidence in properties.
+        outcomes, observed = self.outcomes(name)
+        for kind in ("failure", "error", "skipped"):
+            if kind not in outcomes:
+                continue
+            ET.SubElement(case, kind).text = xml_text("\n".join(outcomes[kind]))
+            if kind == "failure":
+                for other in ("error", "skipped"):
+                    if other in outcomes:
+                        ET.SubElement(props, "property", name="qualityprobe.incomplete", value=other)
+            elif observed:
+                ET.SubElement(props, "property", name="qualityprobe.call", value="passed")
+            break
+
+
 class Collector:
     def __init__(self, ids, binding):
         self.ids = ids
         self.binding = binding
         self.cases = {}
-        self.phases = {}
-        self.observed = set()
         self.in_call = None
         self.incomplete = []
         self.classified_failures = set()
@@ -101,25 +179,13 @@ class Collector:
     def pytest_collection_modifyitems(self, config, items):
         selected, unrelated = [], []
         for item in items:
-            markers = list(item.iter_markers("spec"))
-            if not markers:
+            ids = bound_ids(item, self.ids, self.binding)
+            if not ids:
                 unrelated.append(item)
                 continue
-            ids = set()
-            for mark in markers:
-                if mark.kwargs or not mark.args:
-                    raise pytest.UsageError(f"{item.nodeid}: spec marker requires specification IDs")
-                for spec_id in mark.args:
-                    if not isinstance(spec_id, str) or spec_id not in self.ids:
-                        raise pytest.UsageError(f"{item.nodeid}: unknown or pending spec {spec_id!r}")
-                    ids.add(spec_id)
-            if self.binding == "single" and len(ids) > 1:
-                raise pytest.UsageError(f"{item.nodeid}: multiple spec IDs {sorted(ids)} share one "
-                                        "testcase result; split into separately named cases with one spec ID each")
             if item.nodeid in self.cases:
                 raise pytest.UsageError(f"duplicate node ID: {item.nodeid}")
-            self.cases[item.nodeid] = sorted(ids)
-            self.phases[item.nodeid] = {}
+            self.cases[item.nodeid] = Case(ids)
             selected.append(item)
         items[:] = selected
         config.hook.pytest_deselected(items=unrelated)
@@ -142,9 +208,11 @@ class Collector:
             self.in_call = None
 
     def pytest_assertion_pass(self, item, orig):
-        if (self.in_call == item.nodeid and item.nodeid not in self.observed
-                and not literal_assertion(orig) and from_test_module(item)):
-            self.observed.add(item.nodeid)
+        if self.in_call != item.nodeid:
+            return
+        case = self.cases[item.nodeid]
+        if not case.observed and not literal_assertion(orig) and from_test_module(item):
+            case.observed = True
 
     @pytest.hookimpl(trylast=True)
     def pytest_sessionfinish(self):
@@ -172,58 +240,15 @@ class Collector:
         report = (yield).get_result()
         if report.failed:
             self.classified_failures.add(item.nodeid)
-        phases = self.phases[item.nodeid]
-        if hasattr(report, "wasxfail") or (
-            report.when == "call" and str(report.longrepr).startswith("[XPASS(strict)]")
-        ):
-            result = "skipped" if self.in_call == item.nodeid else "xfail"
-        elif report.skipped:
-            result = "skipped"
-        elif report.failed:
-            kinds = (failure_kinds(item, call.excinfo.value)
-                     if report.when == "call" and call.excinfo else {"error"})
-            result = "failure" if "failure" in kinds else "error"
-            if len(kinds) > 1:
-                phases.setdefault(report.when, []).append(("error", "Incomplete exception group"))
-        else:
-            result = "passed"
-        # A subtest and its parent share both nodeid and phase.
-        phases.setdefault(report.when, []).append((result, report.longreprtext))
+        self.cases[item.nodeid].record(item, call, report, self.in_call == item.nodeid)
 
     def write(self, path, revision):
         suite = ET.Element("testsuite", name="pytest", tests=str(len(self.cases)))
         props = ET.SubElement(suite, "properties")
         ET.SubElement(props, "property", name="qualityprobe.revision", value=revision)
         ET.SubElement(props, "property", name="qualityprobe.collected", value=str(len(self.cases)))
-        for name, ids in self.cases.items():
-            case = ET.SubElement(suite, "testcase", name=name)
-            props = ET.SubElement(case, "properties")
-            for spec_id in ids:
-                ET.SubElement(props, "property", name="spec_id", value=spec_id)
-            phases = self.phases[name]
-            if "setup" not in phases or "teardown" not in phases:
-                raise ValueError(f"incomplete pytest execution: {name}")
-            if all(result == "passed" for result, _ in phases["setup"]) and "call" not in phases:
-                raise ValueError(f"missing pytest call: {name}")
-            outcomes = {}
-            for reports in phases.values():
-                for result, detail in reports:
-                    outcomes.setdefault(result, []).append(detail)
-            observed = name in self.observed and "xfail" not in outcomes
-            if "xfail" in outcomes:
-                outcomes.setdefault("skipped", []).extend(outcomes.pop("xfail"))
-            if not observed and outcomes.keys() == {"passed"}:
-                outcomes["skipped"] = ["No passing Python assertion observed during the test call"]
-            for kind in ("failure", "error", "skipped"):
-                if kind in outcomes:
-                    ET.SubElement(case, kind).text = xml_text("\n".join(outcomes[kind]))
-                    if kind != "failure" and observed:
-                        ET.SubElement(props, "property", name="qualityprobe.call", value="passed")
-                    if kind == "failure":
-                        for other in ("error", "skipped"):
-                            if other in outcomes:
-                                ET.SubElement(props, "property", name="qualityprobe.incomplete", value=other)
-                    break
+        for name, case in self.cases.items():
+            case.write(suite, name)
         ET.ElementTree(suite).write(path, encoding="utf-8", xml_declaration=True)
 
 

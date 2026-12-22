@@ -3,7 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "coverage",
     srcs = glob(["**/*.rs"]),
-    compile_data = ["pytest_runner.py"],
+    compile_data = ["infrastructure/pytest_runner.py"],
     crate_root = "lib.rs",
     deps = ["@crates//:pulldown-cmark", "@crates//:roxmltree", "@crates//:sha2", "@crates//:tempfile"],
     edition = "2021",
@@ -15,4 +15,13 @@ rust_test(
     size = "small",
     crate = ":coverage",
     deps = ["@crates//:proptest"],
+)
+
+# Compile the decision rules alone, without access to file adapters or external crates.
+rust_test(
+    name = "domain_tests",
+    size = "small",
+    srcs = glob(["domain/**/*.rs"]),
+    crate_root = "domain/mod.rs",
+    edition = "2021",
 )

@@ -15,6 +15,8 @@
 
 传入目录时，CLI 递归读取其中的 `*.spec.md`。传入文件时只读取该文件。`.ai/qualityprobe/specs.tsv` 保存编号、相对设计路径、完整章节、模块和功能描述。设计修改后重新导出，并复核受影响用例的预期。自由文本里遗漏的承诺需要在需求评审时补入表格。
 
+`specs export --output` 拒绝覆盖本次读入的设计原文，包括扫描目录时读到的无需求表文档。例如，`specs export docs --output docs/a.spec.md` 会在 `docs/a.spec.md` 已被读入时返回 2，保留原文。可以将清单写入同目录下的 `specs.tsv`。
+
 `specs trace` 可定位原文摘录。复用一轮已审核的设计时，可按[原文指纹](../skills/qualityprobe-cli/references/source-review.md#pin-the-reviewed-sources)另存 `source-lock.tsv`，用 `--check-lock` 发现引文以外的变化。新出现但从未登记的文档需要按目录另查。
 
 ### 云捷 Wiki 导出兼容性

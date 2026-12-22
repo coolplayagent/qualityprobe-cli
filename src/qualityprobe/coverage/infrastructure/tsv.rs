@@ -1,54 +1,20 @@
-use crate::design::{self, SPEC_HEADER};
+//! Tabular inputs have distinct whitespace rules for identifiers and literal excerpts.
+use super::{
+    contents,
+    design::{self, SPEC_HEADER},
+};
 use crate::domain::{Evidence, Outcome, Specification};
-use sha2::{Digest, Sha256};
-use std::fs;
-use std::io::Write;
 use std::path::Path;
 
-/// Paths are relative to the consumer project root.
-pub const WORKSPACE: &str = ".ai/qualityprobe";
-
-pub(crate) fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-pub(crate) fn file_digest(path: &Path) -> Result<String, String> {
-    let mut file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut hash = Sha256::new();
-    std::io::copy(&mut file, &mut hash).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(format!("{:x}", hash.finalize()))
-}
-
-/// Only replace the destination after all bytes have been written.
-pub fn write_atomic(path: &Path, text: &str) -> Result<(), String> {
-    save_atomic(path, text, true)
-}
-
-pub(crate) fn create_atomic(path: &Path, text: &str) -> Result<(), String> {
-    save_atomic(path, text, false)
-}
-
-fn save_atomic(path: &Path, text: &str, replace: bool) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let save = || -> std::io::Result<()> {
-        fs::create_dir_all(parent)?;
-        let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        file.write_all(text.as_bytes())?;
-        if replace {
-            file.persist(path)?;
-        } else {
-            file.persist_noclobber(path)?;
+/// Append validated fields without allocating a formatted string for each row.
+pub(crate) fn push_row<const N: usize>(output: &mut String, fields: [&str; N]) {
+    for (column, field) in fields.into_iter().enumerate() {
+        if column != 0 {
+            output.push('\t');
         }
-        Ok(())
-    };
-    save().map_err(|e| format!("{}: {e}", path.display()))
-}
-
-pub(crate) fn contents(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+        output.push_str(field);
+    }
+    output.push('\n');
 }
 
 pub(crate) fn rows<'a, T, const N: usize>(
@@ -114,11 +80,7 @@ pub(crate) fn literal_rows<'a, T, const N: usize>(
 pub fn read_specs(path: &Path, design_path: Option<&Path>) -> Result<Vec<Specification>, String> {
     let text = contents(path)?;
     if text.lines().find(|l| !l.is_empty()) == Some(SPEC_HEADER) {
-        let default = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let expected = design::load(design_path.unwrap_or(default))?;
+        let expected = design::load(design_path.unwrap_or_else(|| super::parent_dir(path)))?;
         // The common case is byte-identical to our canonical export. Fall back
         // to the row parser for CRLF, reordering and detailed drift diagnostics.
         if text == design::export(&expected)? {

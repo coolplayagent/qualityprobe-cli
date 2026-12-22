@@ -16,6 +16,19 @@ qualityprobe-cli 有两个入口。开发者可以直接运行预编译 CLI，�
 
 普通设计的独立复核者先读原文，再与派生表和逐行摘录核对。通过 `specs trace` 可以复核摘录、行号、编号和处理状态。评审者负责发现遗漏的承诺、没有依据的承诺和业务歧义。[来源复核约定](../skills/qualityprobe-cli/references/source-review.md)
 
+## 按职责定位代码
+
+Bazel 用 [`//src/qualityprobe:qualityprobe-cli`](../src/qualityprobe/BUILD.bazel) 构建命令行程序，用 [`//src/qualityprobe/coverage`](../src/qualityprobe/coverage/BUILD.bazel) 构建验收能力。后者通过 [`lib.rs`](../src/qualityprobe/coverage/lib.rs) 保留原有入口。Cargo 和 Bazel 共用这份源码。
+
+| 要改的行为 | 从哪里读起 |
+|---|---|
+| 新增选项、诊断或报告字段 | [命令分发](../src/qualityprobe/cli/mod.rs)按命令选择入口。[验收与回放](../src/qualityprobe/cli/acceptance.rs)选择工作区和证据路径，[报告](../src/qualityprobe/cli/report.rs)负责展示。 |
+| 调整通过、触达或基线变更的判定 | [领域层](../src/qualityprobe/coverage/domain/mod.rs)定义规格和证据。[判定](../src/qualityprobe/coverage/domain/assessment.rs)归并各分片，[基线差异](../src/qualityprobe/coverage/domain/changes.rs)判断哪些变更需要裁决。 |
+| 调整验收、缺陷对照或巡检的步骤 | [应用层](../src/qualityprobe/coverage/application/mod.rs)组织各用例。[验收](../src/qualityprobe/coverage/application/audit.rs)与[缺陷对照](../src/qualityprobe/coverage/application/challenge.rs)复用采集流程。[巡检](../src/qualityprobe/coverage/application/inspection.rs)核对目标版本、设计和必测清单。 |
+| 接入文档格式、测试执行器或归档格式 | [基础设施层](../src/qualityprobe/coverage/infrastructure/mod.rs)处理文件与进程。[原文定位](../src/qualityprobe/coverage/infrastructure/citations.rs)供来源和实现复核共用。[归档读写](../src/qualityprobe/coverage/infrastructure/archive.rs)负责索引、文件清单和校验。 |
+
+单独运行 `bazel test //src/qualityprobe/coverage:domain_tests` 可以验证领域规则。这个目标只编译 `domain/`，不引入命令行、文件适配器或第三方依赖。修改跨层行为后，用 `bazel test //...` 连同属性测试和安装包测试一起复核。
+
 ## CLI 怎样得到结论
 
 ```mermaid
@@ -37,15 +50,15 @@ flowchart LR
     B["两版设计、目标构建与可选的裁决出处"] --> I
 ```
 
-1. **读设计。** 解析器从带标记的表格提取条目，保留来源和完整标题路径。`verify` 和 `coverage` 在读取清单时都会按设计核对字段。这一步能发现条目遗漏或漂移，正文里的业务规则是否已经整理充分则由设计评审判断。[设计解析](../src/qualityprobe/coverage/design.rs)
-2. **收集证据。** 预编译 CLI 内嵌 pytest 采集器，调用消费项目选定的解释器。原生报告也可以单独导入。两种来源最终都关联到「规格编号、具名用例、实际结果」。Rust 和 Bazel 用于开发及打包 qualityprobe-cli，消费项目可沿用自己的技术栈。[pytest 采集器](../src/qualityprobe/coverage/pytest_runner.py) · [JUnit 导入](../src/qualityprobe/coverage/junit.rs)
-3. **归档与判定。** CLI 在新批次目录中保存规格快照与来源文件，复核成功后原子替换顶层证据索引。发布结果同时带回该批次的[固定索引路径](coverage.md#按固定批次索引复核)，直接来自本次分配的目录。后续更新顶层指针不影响历史批次。`coverage` 重新校验归档并按同一规则生成报告，离线复核时无需执行被测代码。[运行归档](../src/qualityprobe/coverage/audit.rs) · [逐项状态](../src/qualityprobe/coverage/domain.rs)
+1. **读设计。** 解析器从带标记的表格提取条目，保留来源和完整标题路径。[导出命令](../src/qualityprobe/cli/specs.rs)用同一次扫描的文件清单保护全部原文，包括未声明需求的文档。`verify` 和 `coverage` 在读取清单时都会按设计核对字段。这一步能发现条目遗漏或漂移，正文里的业务规则是否已经整理充分则由设计评审判断。[设计解析](../src/qualityprobe/coverage/infrastructure/design.rs)
+2. **收集证据。** 预编译 CLI 内嵌 pytest 采集器，调用消费项目选定的解释器。原生报告也可以单独导入。两种来源最终都关联到「规格编号、具名用例、实际结果」。Rust 和 Bazel 用于开发及打包 qualityprobe-cli，消费项目可沿用自己的技术栈。[pytest 采集器](../src/qualityprobe/coverage/infrastructure/pytest_runner.py) · [JUnit 导入](../src/qualityprobe/coverage/infrastructure/junit.rs)
+3. **归档与判定。** CLI 在新批次目录中保存规格快照与来源文件，复核成功后原子替换顶层证据索引。发布结果同时带回该批次的[固定索引路径](coverage.md#按固定批次索引复核)，直接来自本次分配的目录。后续更新顶层指针不影响历史批次。`coverage` 重新校验归档并按同一规则生成报告，离线复核时无需执行被测代码。[运行归档](../src/qualityprobe/coverage/application/audit.rs) · [逐项状态](../src/qualityprobe/coverage/domain/mod.rs)
 
-必测范围与结果分开处理。[清单模块](../src/qualityprobe/coverage/plan.rs)按原始四列绑定核对收到的用例，归档保留排序后的规范清单。未启用时跳过必测索引。每份 XML 从校验过的同一份字节解析，结果逐片归并，日志用固定缓冲区校验。[判定模块](../src/qualityprobe/coverage/application.rs)按编号收集结果，统一排序去重并保留相反结论。最后把缺席绑定交给领域对象判定，避免缺席被同编号的通过覆盖。[性能测量](performance.md)
+[清单解析](../src/qualityprobe/coverage/infrastructure/plan.rs)保留用例名和类名中的空格。[必测用例核对](../src/qualityprobe/coverage/domain/plan.rs)按规格编号、执行器、类名和用例名四列匹配，归档保留排序后的规范清单。未启用时跳过必测索引。每份 XML 从校验过的同一份字节解析，结果逐片归并，日志用固定缓冲区校验。[判定模块](../src/qualityprobe/coverage/domain/assessment.rs)按编号收集结果，统一排序去重并保留相反结论。最后把缺席绑定交给领域对象判定，避免缺席被同编号的通过覆盖。[性能测量](performance.md)
 
-[来源检查](../src/qualityprobe/coverage/trace.rs)按相对路径归组，一次读取一个原文。可选指纹随原文、映射和设计交接，独立于验收归档。[巡检](inspection.md)以归档为依据，先核对版本、基线及可选清单，再输出目标计数。需要时另外要求裁决出处。各类校验和都用于发现输入漂移，来源可信度由外部版本记录和审核流程保证。
+[来源检查](../src/qualityprobe/coverage/application/trace.rs)按相对路径归组，一次读取一个原文。可选指纹随原文、映射和设计交接，独立于验收归档。[巡检](inspection.md)以归档为依据，先核对版本、基线及可选清单，再输出目标计数。需要时另外要求裁决出处。各类校验和都用于发现输入漂移，来源可信度由外部版本记录和审核流程保证。
 
-[实现检视模块](../src/qualityprobe/coverage/implementation.rs)复用原文引用的路径和摘录校验。它按行为编号连接盘点与映射，再按规格编号核对当前设计。与运行证据分开判定。输入错误先于报告输出，缺口与实测失败可以并列。操作方式见[双向检视](inspection.md#核对设计与实现)。
+[实现检视模块](../src/qualityprobe/coverage/application/implementation.rs)复用原文引用的路径和摘录校验。它按行为编号连接盘点与映射，再按规格编号核对当前设计。与运行证据分开判定。输入错误先于报告输出，缺口与实测失败可以并列。操作方式见[双向检视](inspection.md#核对设计与实现)。
 
 默认每个具名用例关联一个规格。历史缺陷实验使用 `challenge`，为同一份冻结测试传入两个目标文件，把两侧归档保存在 `.ai/qualityprobe/challenges/`。正常验收只发布到 `.ai/qualityprobe/runs/`。[历史缺陷对照方法](../skills/qualityprobe-cli/references/historical-defects.md)
 

@@ -3,7 +3,7 @@ name: qualityprobe-cli
 description: Apply when designing or revising a feature, implementing a change or bug fix, or checking a build before handoff or during a quality audit. Check design and implementation in both directions, trace observable requirements to sources and code, and verify confirmed behavior with pytest or JUnit evidence. Check required test cases and report failed or untested behavior against a target build and design baseline.
 metadata:
   short-description: Compare design and implementation, test confirmed behavior, and identify gaps for a build.
-  version: "0.12.0"
+  version: "0.12.1"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT

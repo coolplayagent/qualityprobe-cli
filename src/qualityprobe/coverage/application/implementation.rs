@@ -1,8 +1,9 @@
 //! Reconcile a build's independent behavior inventory with the current design.
 //! These are reviewer judgments. They must never contribute assertion evidence.
+use super::SpecLinks;
 use crate::domain::Specification;
+use crate::infrastructure::citations::Citations;
 use crate::infrastructure::{contents, literal_rows};
-use crate::trace::Citations;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -15,6 +16,28 @@ pub enum Disposition<'a> {
     Pending(&'a Specification),
     Excluded(String),
     Unmapped,
+}
+
+impl<'a> Disposition<'a> {
+    fn resolve(
+        id: &str,
+        kind: &str,
+        target: &str,
+        links: &mut SpecLinks<'a>,
+    ) -> Result<Self, String> {
+        let mut spec = || {
+            links.link(target, kind == "pending", || {
+                format!("{id}: disposition {kind} disagrees with specification {target}")
+            })
+        };
+        match kind {
+            "aligned" => Ok(Self::Aligned(spec()?)),
+            "conflict" => Ok(Self::Conflict(spec()?)),
+            "pending" => Ok(Self::Pending(spec()?)),
+            "excluded" => Ok(Self::Excluded(target.into())),
+            _ => Err(format!("{id}: unknown disposition {kind:?}")),
+        }
+    }
 }
 
 pub struct Behavior<'a> {
@@ -30,6 +53,13 @@ pub struct Review<'a> {
 }
 
 impl Review<'_> {
+    pub fn mapped_count(&self) -> usize {
+        self.behaviors
+            .iter()
+            .filter(|b| !matches!(b.disposition, Disposition::Unmapped))
+            .count()
+    }
+
     pub fn complete(&self) -> bool {
         self.missing.is_empty()
             && self.behaviors.iter().all(|b| {
@@ -78,7 +108,7 @@ pub fn review<'a>(
     // Check every observation, including excluded and still-unmapped ones.
     citations.validate(root, inventory, false)?;
 
-    let mut by_spec: HashMap<_, _> = specs.iter().map(|s| (s.id.as_str(), (s, false))).collect();
+    let mut links = SpecLinks::new(specs);
     literal_rows(
         mapping,
         &contents(mapping)?,
@@ -92,32 +122,10 @@ pub fn review<'a>(
             if !matches!(behavior.disposition, Disposition::Unmapped) {
                 return Err(format!("duplicate mapping for behavior {id}"));
             }
-            behavior.disposition = match kind {
-                "excluded" => Disposition::Excluded(target.into()),
-                "aligned" | "conflict" | "pending" => {
-                    let (spec, linked) = by_spec
-                        .get_mut(target)
-                        .ok_or_else(|| format!("unknown specification {target}"))?;
-                    if spec.pending() != (kind == "pending") {
-                        return Err(format!(
-                            "{id}: disposition {kind} disagrees with specification {target}"
-                        ));
-                    }
-                    *linked = true;
-                    match kind {
-                        "aligned" => Disposition::Aligned(spec),
-                        "conflict" => Disposition::Conflict(spec),
-                        _ => Disposition::Pending(spec),
-                    }
-                }
-                _ => return Err(format!("{id}: unknown disposition {kind:?}")),
-            };
+            behavior.disposition = Disposition::resolve(id, kind, target, &mut links)?;
             Ok(())
         },
     )?;
-    let missing = specs
-        .iter()
-        .filter(|s| !s.pending() && !by_spec[s.id.as_str()].1)
-        .collect();
+    let missing = links.missing().filter(|spec| !spec.pending()).collect();
     Ok(Review { behaviors, missing })
 }

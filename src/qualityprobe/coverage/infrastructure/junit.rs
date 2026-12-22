@@ -1,7 +1,9 @@
-//! Read complete, version-bound JUnit suites. Suite totals alone cannot establish a case result.
-use crate::application::Assessment;
-use crate::domain::{Binding, Outcome};
-use crate::plan::Reconciliation;
+//! Read complete, version-bound `JUnit` suites. Suite totals alone cannot establish a case result.
+mod outcome;
+
+use crate::domain::plan::Reconciliation;
+use crate::domain::{Assessment, Binding, Outcome};
+use outcome::{CaseOutcome, PytestDetails};
 use roxmltree::{Document, Node};
 use std::collections::HashSet;
 
@@ -38,13 +40,47 @@ struct Counts {
     skipped: usize,
 }
 
+impl Counts {
+    fn validate(&self, suite: Node, expected: Option<&str>) -> Result<(), String> {
+        if let Some(expected) = expected {
+            check_count(expected, self.tests, "collected")?;
+        }
+        for (field, actual) in [
+            ("tests", self.tests),
+            ("failures", self.failures),
+            ("errors", self.errors),
+            ("skipped", self.skipped),
+        ] {
+            if let Some(value) = suite.attribute(field) {
+                check_count(value, actual, field)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A nested suite can inherit a receipt. Any receipt it provides must match in full.
+fn receipt<'a>(suite: Node<'a, 'a>, expected_revision: &str) -> Result<Option<&'a str>, String> {
+    let mut revisions = properties(suite, "qualityprobe.revision");
+    let mut collected = properties(suite, "qualityprobe.collected");
+    match (revisions.next(), collected.next()) {
+        (None, None) => Ok(None),
+        (Some(revision), Some(count))
+            if revision == expected_revision
+                && revisions.next().is_none()
+                && collected.next().is_none() =>
+        {
+            Ok(Some(count))
+        }
+        _ => Err("JUnit suite revision or collection receipt missing or mismatched".into()),
+    }
+}
+
 struct BoundCase<'a> {
     identity: (&'a str, &'a str),
     id: &'a str,
     outcome: Outcome,
-    call_passed: bool,
-    incomplete_error: bool,
-    incomplete_skip: bool,
+    pytest: PytestDetails,
 }
 
 fn display_name(class: &str, name: &str) -> String {
@@ -68,27 +104,11 @@ struct Import<'a> {
 
 impl<'a> Import<'a> {
     fn suite(&mut self, suite: Node<'a, 'a>, inherited: bool) -> Result<Counts, String> {
-        let mut revisions = properties(suite, "qualityprobe.revision");
-        let mut collected = properties(suite, "qualityprobe.collected");
-        let expected = match (revisions.next(), collected.next()) {
-            (None, None) => None,
-            (Some(revision), Some(count))
-                if revision == self.revision
-                    && revisions.next().is_none()
-                    && collected.next().is_none() =>
-            {
-                Some(count)
-            }
-            _ => {
-                return Err(
-                    "JUnit suite revision or collection receipt missing or mismatched".into(),
-                )
-            }
-        };
+        let expected = receipt(suite, self.revision)?;
         let stamped = expected.is_some();
         self.has_receipt |= stamped;
         let mut counts = Counts::default();
-        for child in suite.children().filter(|n| n.is_element()) {
+        for child in suite.children().filter(Node::is_element) {
             match child.tag_name().name() {
                 "testsuite" => {
                     let sub = self.suite(child, inherited || stamped)?;
@@ -117,19 +137,7 @@ impl<'a> Import<'a> {
                 other => return Err(format!("unsupported JUnit suite element {other}")),
             }
         }
-        if let Some(expected) = expected {
-            check_count(expected, counts.tests, "collected")?;
-        }
-        for (field, actual) in [
-            ("tests", counts.tests),
-            ("failures", counts.failures),
-            ("errors", counts.errors),
-            ("skipped", counts.skipped),
-        ] {
-            if let Some(value) = suite.attribute(field) {
-                check_count(value, actual, field)?;
-            }
-        }
+        counts.validate(suite, expected)?;
         Ok(counts)
     }
 
@@ -139,50 +147,7 @@ impl<'a> Import<'a> {
             .filter(|v| !v.trim().is_empty())
             .ok_or("unnamed JUnit case")?;
         let class = case.attribute("classname").unwrap_or("");
-        let mut outcome = Outcome::Pass;
-        for child in case.children().filter(|n| n.is_element()) {
-            let status = match child.tag_name().name() {
-                "failure" => Outcome::Fail,
-                "error" => Outcome::Error,
-                "skipped" => Outcome::Ignored,
-                "properties" | "system-out" | "system-err" => continue,
-                other => return Err(format!("{name}: unsupported JUnit result {other}")),
-            };
-            if outcome != Outcome::Pass {
-                return Err(format!("{name}: conflicting JUnit outcomes"));
-            }
-            outcome = status;
-        }
-        if case
-            .attribute("status")
-            .is_some_and(|v| !matches!(v, "run" | "passed" | "completed"))
-            && outcome == Outcome::Pass
-        {
-            return Err(format!("{name}: ambiguous JUnit status"));
-        }
-        // A missing child cannot turn a skipped, disabled or failed case green.
-        // In GoogleTest, "completed" describes execution even for a <failure/>.
-        if let Some(result) = case.attribute("result") {
-            if outcome == Outcome::Pass
-                && !["completed", "pass", "passed", "success", "successful"]
-                    .iter()
-                    .any(|value| value.eq_ignore_ascii_case(result))
-            {
-                return Err(format!(
-                    "{name}: ambiguous JUnit result {result:?} without a result element"
-                ));
-            }
-        }
-        let assertions = case
-            .attribute("assertions")
-            .map(str::parse::<usize>)
-            .transpose()
-            .map_err(|_| format!("{name}: invalid assertion count"))?;
-        let observed = if outcome == Outcome::Pass && assertions == Some(0) {
-            Outcome::Ignored
-        } else {
-            outcome
-        };
+        let result = CaseOutcome::read(case, name)?;
         let ids = &mut self.case_ids;
         ids.clear();
         ids.extend(properties(case, "spec_id"));
@@ -192,23 +157,14 @@ impl<'a> Import<'a> {
             return Err(format!("{name}: multiple spec IDs {ids:?} share one testcase result; use verify --binding shared for a shared result (see skill references/native-junit.md), or split into separately named cases"));
         }
         if ids.is_empty() {
-            return Ok(outcome);
+            return Ok(result.declared);
         }
         let identity = (class, name);
-        let call_passed = self.source == "pytest.xml"
-            && outcome != Outcome::Pass
-            && properties(case, "qualityprobe.call").eq(["passed"]);
-        let mut incomplete_error = false;
-        let mut incomplete_skip = false;
-        if self.source == "pytest.xml" && outcome == Outcome::Fail {
-            for value in properties(case, "qualityprobe.incomplete") {
-                match value {
-                    "error" => incomplete_error = true,
-                    "skipped" => incomplete_skip = true,
-                    _ => return Err(format!("{name}: invalid incomplete pytest outcome {value}")),
-                }
-            }
-        }
+        let pytest = if self.source == "pytest.xml" {
+            PytestDetails::read(case, name, result.declared)?
+        } else {
+            PytestDetails::default()
+        };
         if class.chars().chain(name.chars()).any(char::is_control)
             || !self.identities.insert(identity)
         {
@@ -220,13 +176,11 @@ impl<'a> Import<'a> {
             self.bindings.push(BoundCase {
                 identity,
                 id,
-                outcome: observed,
-                call_passed,
-                incomplete_error,
-                incomplete_skip,
+                outcome: result.evidence,
+                pytest,
             });
         }
-        Ok(outcome)
+        Ok(result.declared)
     }
 
     fn record(
@@ -292,15 +246,7 @@ impl<'a> Import<'a> {
 impl BoundCase<'_> {
     fn record(&self, assessment: &mut Assessment, label: String) -> Result<(), String> {
         let id = self.id;
-        if self.call_passed {
-            assessment.record(id, format!("{label} [call]"), Outcome::Pass)?;
-        }
-        if self.incomplete_error {
-            assessment.record(id, format!("{label} [incomplete]"), Outcome::Error)?;
-        }
-        if self.incomplete_skip {
-            assessment.record(id, format!("{label} [incomplete]"), Outcome::Ignored)?;
-        }
+        self.pytest.record(assessment, id, &label)?;
         assessment.record(id, label, self.outcome)
     }
 }
@@ -335,72 +281,4 @@ pub(crate) fn import(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::{Report, Specification};
-
-    fn review(source: &str, cases: &str) -> Result<Report, String> {
-        let xml = format!(
-            r#"<testsuite><properties>
-            <property name="qualityprobe.revision" value="r"/>
-            <property name="qualityprobe.collected" value="2"/>
-            </properties>{cases}</testsuite>"#
-        );
-        let specs = ["A", "B"].map(|id| Specification {
-            id: id.into(),
-            source: None,
-            expectation: id.into(),
-        });
-        let mut results = Assessment::new(specs.into())?;
-        import(
-            &xml,
-            "r",
-            source,
-            Binding::Shared,
-            &mut Reconciliation::new(None, None),
-            &mut results,
-        )?;
-        Ok(results.finish())
-    }
-
-    #[test]
-    fn diagnostics_follow_case_identity_and_id_order() {
-        let cases = r#"<testcase name="z"><properties>
-                <property name="spec_id" value="C"/>
-            </properties></testcase>
-            <testcase name="a"><properties>
-                <property name="spec_id" value="F"/>
-                <property name="spec_id" value="A"/>
-                <property name="spec_id" value="D"/>
-            </properties></testcase>"#;
-        let error = review("native-0.xml", cases).unwrap_err();
-        assert_eq!(error, "evidence references unknown specification 'D'");
-        let duplicate = cases.replace(r#"name="z""#, r#"name="a""#);
-        assert!(review("native-0.xml", &duplicate)
-            .unwrap_err()
-            .contains("duplicate named JUnit case"));
-    }
-
-    #[test]
-    fn each_shared_id_retains_both_incomplete_outcomes() {
-        let cases = r#"<testcase name="a::b"><properties>
-                <property name="spec_id" value="B"/>
-                <property name="spec_id" value="A"/>
-                <property name="spec_id" value="B"/>
-                <property name="qualityprobe.incomplete" value="error"/>
-                <property name="qualityprobe.incomplete" value="skipped"/>
-            </properties><failure/></testcase>
-            <testcase name="unrelated"/>"#;
-        let report = review("pytest.xml", cases).unwrap();
-        for entry in report.entries {
-            assert_eq!(
-                entry.assertions,
-                [
-                    ("pytest.xml a::b".into(), Outcome::Fail),
-                    ("pytest.xml a::b [incomplete]".into(), Outcome::Ignored),
-                    ("pytest.xml a::b [incomplete]".into(), Outcome::Error),
-                ]
-            );
-        }
-    }
-}
+mod tests;

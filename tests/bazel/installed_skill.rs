@@ -215,6 +215,37 @@ fn design_export_and_check_detect_drift_and_omitted_documents() {
 }
 
 #[test]
+#[cfg(unix)]
+fn design_export_checks_resolved_paths_and_only_protects_scanned_files() {
+    use std::os::unix::fs::symlink;
+
+    let project = install("export");
+    let source = project.join("design/coverage.spec.md");
+    let original = fs::read(&source).unwrap();
+    symlink(&source, project.join("alias.tsv")).unwrap();
+    symlink(project.join("design"), project.join("alias")).unwrap();
+    for target in ["alias.tsv", "alias/coverage.spec.md", "design", "alias"] {
+        let output = cli(
+            &project,
+            &["specs", "export", "design", "--output", target],
+            2,
+        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("overwrite"));
+        assert_eq!(fs::read(&source).unwrap(), original);
+    }
+    assert!(project.join("alias.tsv").is_symlink());
+    assert!(project.join("alias").is_symlink());
+
+    let ignored = ".ai/qualityprobe/generated.spec.md";
+    fs::write(project.join(ignored), "not a source").unwrap();
+    cli(&project, &["specs", "export", ".", "--output", ignored], 0);
+    assert_eq!(
+        fs::read(project.join(ignored)).unwrap(),
+        cli(&project, &["specs", "export", "."], 0).stdout
+    );
+}
+
+#[test]
 fn incomplete_or_stale_import_preserves_previous_run() {
     let project = install("integrity");
     let import = [
@@ -345,4 +376,26 @@ fn installed_skill_pins_sources_and_checks_omitted_cases_offline() {
         1,
     );
     assert!(String::from_utf8_lossy(&inspect.stdout).ends_with(&report));
+}
+
+#[test]
+fn help_respects_command_boundaries_and_lists_both_replay_forms() {
+    let project = install("help");
+    let help = String::from_utf8(cli(&project, &["--help"], 0).stdout).unwrap();
+    let forms: Vec<_> = help
+        .lines()
+        .filter(|line| line.starts_with("qualityprobe-cli coverage "))
+        .collect();
+    assert_eq!(forms.len(), 2);
+    for flag in ["-h", "--help"] {
+        let replay = cli(&project, &["coverage", flag], 0);
+        assert_eq!(replay.stdout, format!("{}\n", forms.join("\n")).as_bytes());
+        let export = cli(&project, &["specs", "export", flag], 0);
+        assert_eq!(
+            export.stdout,
+            b"qualityprobe-cli specs export DESIGN [--output FILE]\n"
+        );
+        cli(&project, &["specs export", flag], 2);
+        cli(&project, &["cases", "check", flag], 2);
+    }
 }

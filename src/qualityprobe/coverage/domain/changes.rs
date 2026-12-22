@@ -1,8 +1,10 @@
 //! Compare acceptance baselines using their declared specification identities.
-use crate::domain::Specification;
-use crate::infrastructure::{contents, rows};
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use super::Specification;
+use std::collections::{HashMap, HashSet};
+
+const REMOVED: &str = "REMOVED";
+const TO_PENDING: &str = "TO_PENDING";
+const EXPECTATION_CHANGED: &str = "EXPECTATION_CHANGED";
 
 pub struct Change<'a> {
     pub kind: &'static str,
@@ -21,7 +23,7 @@ impl Change<'_> {
 
     pub fn needs_decision(&self) -> bool {
         self.before.is_some_and(|s| !s.pending())
-            && matches!(self.kind, "REMOVED" | "TO_PENDING" | "EXPECTATION_CHANGED")
+            && matches!(self.kind, REMOVED | TO_PENDING | EXPECTATION_CHANGED)
     }
 }
 
@@ -70,10 +72,10 @@ pub fn compare<'a>(before: &'a [Specification], after: &'a [Specification]) -> V
 
 fn change<'a>(old: &'a Specification, current: Option<&'a Specification>) -> Option<Change<'a>> {
     let kind = match current {
-        None => "REMOVED",
-        Some(new) if !old.pending() && new.pending() => "TO_PENDING",
+        None => REMOVED,
+        Some(new) if !old.pending() && new.pending() => TO_PENDING,
         Some(new) if old.pending() && !new.pending() => "CONFIRMED",
-        Some(new) if old.expectation != new.expectation => "EXPECTATION_CHANGED",
+        Some(new) if old.expectation != new.expectation => EXPECTATION_CHANGED,
         Some(new) if old.id != new.id => "ID_CHANGED",
         _ => return None,
     };
@@ -82,19 +84,4 @@ fn change<'a>(old: &'a Specification, current: Option<&'a Specification>) -> Opt
         before: Some(old),
         after: current,
     })
-}
-
-pub fn decisions(path: &Path) -> Result<BTreeMap<String, String>, String> {
-    let mut result = BTreeMap::new();
-    for (id, reference) in rows(
-        path,
-        &contents(path)?,
-        Some("spec_id\tdecision_ref"),
-        |[id, reference]| Ok((id.to_owned(), reference.to_owned())),
-    )? {
-        if result.insert(id.clone(), reference).is_some() {
-            return Err(format!("{}: duplicate decision for {id}", path.display()));
-        }
-    }
-    Ok(result)
 }

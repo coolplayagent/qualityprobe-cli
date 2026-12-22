@@ -1,7 +1,8 @@
 //! Run one frozen acceptance test against two locally supplied implementations.
-use crate::audit::{capture, RunInputs};
+use super::audit::{capture, RunInputs};
 use crate::domain::{Binding, Entry, Outcome, Report, Specification, Status};
 use crate::infrastructure::{digest, file_digest};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,6 +51,42 @@ fn fingerprint(path: &Path) -> Result<String, String> {
     file_digest(path)
 }
 
+fn select(
+    specs: &[Specification],
+    id: &str,
+    preserve: &[&str],
+) -> Result<(usize, Vec<usize>), String> {
+    let positions: HashMap<_, _> = specs
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| (spec.id.as_str(), index))
+        .collect();
+    let confirmed = |id: &str| {
+        let &index = positions
+            .get(id)
+            .ok_or_else(|| format!("unknown specification {id}"))?;
+        if specs[index].pending() {
+            return Err(format!("cannot challenge pending specification {id}"));
+        }
+        Ok(index)
+    };
+    let target = confirmed(id)?;
+    // Validate and report retained IDs in command-line order, once each.
+    let mut seen = HashSet::new();
+    let mut preserved = Vec::new();
+    for &keep in preserve {
+        if keep == id {
+            return Err(format!(
+                "specification {id} cannot be both changed and preserved"
+            ));
+        }
+        if seen.insert(keep) {
+            preserved.push(confirmed(keep)?);
+        }
+    }
+    Ok((target, preserved))
+}
+
 pub fn run(
     artifacts: &Path,
     specs: Vec<Specification>,
@@ -59,30 +96,7 @@ pub fn run(
     before: &Path,
     after: &Path,
 ) -> Result<Comparison, String> {
-    // Keep both complete design snapshots, including specifications outside this experiment.
-    let confirmed = |id: &str| {
-        let index = specs
-            .iter()
-            .position(|s| s.id == id)
-            .ok_or_else(|| format!("unknown specification {id}"))?;
-        if specs[index].pending() {
-            return Err(format!("cannot challenge pending specification {id}"));
-        }
-        Ok(index)
-    };
-    let target = confirmed(id)?;
-    let mut preserved = Vec::new();
-    for &keep in preserve {
-        if keep == id {
-            return Err(format!(
-                "specification {id} cannot be both changed and preserved"
-            ));
-        }
-        let index = confirmed(keep)?;
-        if !preserved.contains(&index) {
-            preserved.push(index);
-        }
-    }
+    let (target, preserved) = select(&specs, id, preserve)?;
     let before = before
         .canonicalize()
         .map_err(|e| format!("{}: {e}", before.display()))?;
@@ -103,7 +117,7 @@ pub fn run(
         .map_err(|e| e.to_string())?;
     let frozen = experiment.path().join("test_witness.py");
     fs::write(&frozen, &source).map_err(|e| e.to_string())?;
-    let evaluate = |phase, target: &Path, revision: &str| -> Result<Report, String> {
+    let evaluate = |phase, target: &Path, revision: &str, specs| -> Result<Report, String> {
         let dir = experiment.path().join(phase);
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
         let inputs = RunInputs {
@@ -115,7 +129,7 @@ pub fn run(
             target: Some(target),
             case_plan: None,
         };
-        let (report, _) = capture(specs.clone(), &dir, &inputs)?;
+        let (report, _) = capture(specs, &dir, &inputs)?;
         if fingerprint(target)? != revision || fingerprint(&frozen)? != test_digest {
             return Err(format!(
                 "{phase}: target or frozen test changed during execution"
@@ -123,8 +137,9 @@ pub fn run(
         }
         Ok(report)
     };
-    let before = evaluate("before", &before, &revisions[0])?;
-    let after = evaluate("after", &after, &revisions[1])?;
+    // Both archives keep the entire design, including unrelated specifications.
+    let before = evaluate("before", &before, &revisions[0], specs.clone())?;
+    let after = evaluate("after", &after, &revisions[1], specs)?;
     Ok(Comparison {
         before,
         after,

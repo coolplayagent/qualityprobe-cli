@@ -2,7 +2,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 
 rust_binary(
     name = "qualityprobe-cli",
-    srcs = ["inspect.rs", "main.rs", "report.rs", "runtime.rs"],
+    srcs = ["main.rs"] + glob(["cli/**/*.rs"]),
     edition = "2021",
     version = module_version(),
     visibility = ["//visibility:public"],

@@ -67,6 +67,7 @@ SPEC-06	pytest		tests/qualityprobe/test_acceptance.py::test_development_baseline
 SPEC-07	pytest		tests/qualityprobe/test_acceptance.py::test_installed_source_trace_checks_source_location_and_disposition
 SPEC-08	pytest		tests/qualityprobe/test_source_lock.py::test_trace_lock_covers_each_referenced_file_without_overwriting
 SPEC-09	pytest		tests/qualityprobe/test_source_lock.py::test_trace_lock_detects_drift_outside_quotes_and_preserves_old_record
+SPEC-10	pytest		tests/qualityprobe/test_acceptance.py::test_export_preserves_every_input_document
 WORK-01	pytest		tests/qualityprobe/test_acceptance.py::test_publication_preserves_last_complete_batch
 WORK-01	pytest		tests/qualityprobe/test_case_plan.py::test_retries_keep_every_published_verdict
 WORK-02	pytest		tests/qualityprobe/test_acceptance.py::test_workspace_isolated_and_legacy_archive_still_readable

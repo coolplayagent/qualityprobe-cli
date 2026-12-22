@@ -1,11 +1,11 @@
 //! Offline discovery of features compiled into this executable.
+use super::{usage, CliResult};
 use serde_json::json;
 use std::env::consts::{ARCH, OS};
 use std::ffi::OsString;
 use std::io::Write;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-const USAGE: &str = "qualityprobe-cli capabilities [--format table|json]";
 const FEATURES: &[(&str, &str)] = &[
     (
         "runtime.capabilities.v1",
@@ -88,25 +88,21 @@ const FEATURES: &[(&str, &str)] = &[
     ),
 ];
 
-pub fn capabilities(args: &[OsString], out: &mut impl Write) -> Result<u8, String> {
+pub(super) fn capabilities(args: &[OsString], out: &mut impl Write) -> CliResult<u8> {
+    let usage = usage("capabilities");
     let format = match args {
         [] => "table",
-        [help] if help == "--help" || help == "-h" => {
-            writeln!(out, "{USAGE}").map_err(|e| e.to_string())?;
-            return Ok(0);
-        }
         [flag, format] if flag == "--format" => format.to_str().unwrap_or(""),
-        _ => return Err(USAGE.into()),
+        _ => return Err(usage.into()),
     };
     match format {
         "table" => {
             writeln!(
                 out,
                 "qualityprobe-cli {VERSION} ({OS}/{ARCH})\nCapability | Description"
-            )
-            .map_err(|e| e.to_string())?;
+            )?;
             for (id, description) in FEATURES {
-                writeln!(out, "{id} | {description}").map_err(|e| e.to_string())?;
+                writeln!(out, "{id} | {description}")?;
             }
         }
         "json" => {
@@ -116,9 +112,9 @@ pub fn capabilities(args: &[OsString], out: &mut impl Write) -> Result<u8, Strin
                 "platform": { "os": OS, "architecture": ARCH },
                 "capabilities": FEATURES.iter().map(|(id, _)| id).collect::<Vec<_>>(),
             });
-            writeln!(out, "{report:#}").map_err(|e| e.to_string())?;
+            writeln!(out, "{report:#}")?;
         }
-        _ => return Err(format!("expected --format table or json\n{USAGE}")),
+        _ => return Err(format!("expected --format table or json\n{usage}").into()),
     }
     Ok(0)
 }

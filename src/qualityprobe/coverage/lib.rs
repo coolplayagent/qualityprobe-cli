@@ -1,15 +1,11 @@
 //! Reconcile a declared specification with one run of assertion evidence.
 pub mod application;
-pub mod audit;
-pub mod challenge;
-pub mod design;
 pub mod domain;
-pub mod implementation;
 pub mod infrastructure;
-pub mod inspection;
-mod junit;
-mod plan;
-pub mod trace;
+
+// Keep the library's original entry points independent of its internal layout.
+pub use application::{audit, challenge, implementation, inspection, trace};
+pub use infrastructure::design;
 
 #[cfg(test)]
 mod tests;

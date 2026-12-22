@@ -1,5 +1,5 @@
-//! Reconcile evidence incrementally so large archives do not need a second copy of every result.
-use crate::domain::{Entry, Evidence, Outcome, Report, Specification};
+//! Collect assertions incrementally without retaining a second copy of each shard.
+use super::{Entry, Outcome, Report, Specification};
 use std::collections::HashMap;
 
 pub(crate) struct Assessment {
@@ -56,12 +56,4 @@ impl Assessment {
             required_bindings: None,
         }
     }
-}
-
-pub fn assess(specs: Vec<Specification>, evidence: Vec<Evidence>) -> Result<Report, String> {
-    let mut assessment = Assessment::new(specs)?;
-    for record in evidence {
-        assessment.record(&record.spec_id, record.assertion, record.outcome)?;
-    }
-    Ok(assessment.finish())
 }

@@ -37,7 +37,7 @@ build_id="local-$(sha256sum "$probe" | cut -d ' ' -f 1)"
 bash packaging/verify_skill.sh "$probe" "$build_id"
 ```
 
-[验收脚本](../packaging/verify_skill.sh)会设定 `QUALITYPROBE_CLI`，执行 `specs export`、`specs check` 和带清单的 `verify`。它从本次诊断中取出[固定批次索引](coverage.md#按固定批次索引复核)，对照 `coverage` 的退出码和完整报告，用 `inspect` 核对同版设计、构建标识和必测范围。最后核对顶层指针仍指向这批结果。当前源码基线预期 `Coverage: 60/60`、`Reach: 60/60` 和 `Required bindings present: 73/73`。同版巡检只证明本批与给定输入匹配，版本变化需另用[两份设计](inspection.md)检查。
+[验收脚本](../packaging/verify_skill.sh)会设定 `QUALITYPROBE_CLI`，执行 `specs export`、`specs check` 和带清单的 `verify`。它从本次诊断中取出[固定批次索引](coverage.md#按固定批次索引复核)，对照 `coverage` 的退出码和完整报告，用 `inspect` 核对同版设计、构建标识和必测范围。最后核对顶层指针仍指向这批结果。当前源码基线预期 `Coverage: 61/61`、`Reach: 61/61` 和 `Required bindings present: 74/74`。同版巡检只证明本批与给定输入匹配，版本变化需另用[两份设计](inspection.md)检查。
 
 仓库自验使用[审定的清单](../tests/qualityprobe/case-plan.tsv)。保留 `tests/qualityprobe/` 这一相对路径，它是这里的 pytest 用例身份的一部分。新增、改名或移除具名用例时，逐项复核原有场景、参数和编号，说明被替代或取消的依据。可用下列命令检查增量，避免直接用实收清单改写审核结果。
 
@@ -68,11 +68,11 @@ PR 和推送到 main 的提交在 Linux 上运行 Bazel 测试，并从解压的
 
 从 v0.11.0 起，验收包附带审核用的 `tests/qualityprobe/case-plan.tsv` 与同版 `.ai/qualityprobe/inspection.txt`。复核时从对应提交或另存的审核记录取得独立清单，核对构建和固定批次，再逐字比较验收报告和巡检记录。
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.12.0` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.12.1` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
 
 ```sh
 set -eu
-tag=v0.12.0
+tag=v0.12.1
 repo=coolplayagent/qualityprobe-cli
 dist=$(mktemp -d)
 sha=$(gh api "repos/$repo/commits/$tag" --jq .sha)
