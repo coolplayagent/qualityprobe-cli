@@ -33,6 +33,14 @@ const FEATURES: &[(&str, &str)] = &[
         "Collect acceptance evidence with pytest",
     ),
     (
+        "verify.hypothesis.v1",
+        "Check each completed @given example and report counterexamples by specification",
+    ),
+    (
+        "verify.probe-example.v1",
+        "Run named mandatory inputs on @given tests and report missing checks",
+    ),
+    (
         "cases.plan.v1",
         "Export, verify and inspect required case bindings",
     ),
@@ -85,6 +93,10 @@ const FEATURES: &[(&str, &str)] = &[
     (
         "challenge.preserve.v1",
         "Verify retained specifications on both challenge targets",
+    ),
+    (
+        "challenge.counterexamples.v1",
+        "Require the new build to pass the old build's Hypothesis counterexamples",
     ),
 ];
 

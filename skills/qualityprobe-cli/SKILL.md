@@ -1,9 +1,9 @@
 ---
 name: qualityprobe-cli
-description: Apply when designing or revising a feature, implementing a change or bug fix, or checking a build before handoff or during a quality audit. Check design and implementation in both directions, trace observable requirements to sources and code, and verify confirmed behavior with pytest or JUnit evidence. Check required test cases and report failed or untested behavior against a target build and design baseline.
+description: Apply when designing or revising a feature, implementing a change or bug fix, or checking a build before handoff or during a quality audit. Compare design and implementation in both directions. Use Hypothesis properties, required boundaries and counterexamples to expose mismatches. Verify confirmed behavior with pytest or JUnit evidence and report failed or untested behavior against a target build and design baseline.
 metadata:
   short-description: Compare design and implementation, test confirmed behavior, and identify gaps for a build.
-  version: "0.12.1"
+  version: "0.13.0"
   author: stevetdp
   maintainer: coolplayagent
   license: MIT
@@ -63,10 +63,12 @@ Read confirmed tables in place. For extracted or amended tables, preserve the or
 | Method | Use it when | Check |
 |---|---|---|
 | Example | The input and outcome are concrete. | Invoke the real entry point and compare the complete result, including missing items and exit status where relevant. |
-| Property | The design supplies an independent rule for many inputs. | Generate valid data and deliberate boundaries with Hypothesis. For example, duplicate and reorder evidence and compare the full report. Keep minimized counterexamples. |
+| [Property](references/property-testing.md) | A rule covers many inputs, combinations or action sequences. | Derive an independent expectation. Pin inputs that distinguish competing branches, generate valid variations with Hypothesis and compare every result. Retain final counterexamples. |
 | Integration | A flow crosses modules. | Start at the user entry point and check the final state. For example, unpack a release, run its CLI, and verify each result. |
 
 Use [test design](references/test-design.md) and the [acceptance agent](agents/functional-acceptance.md). Attach one `@pytest.mark.spec("ID")` to each named pytest case and compare business results explicitly in the test module. One ID may have several cases. Share fixtures or mark separate `pytest.param` values when multiple IDs use the same setup.
+
+For a property, identify the smallest input where the design and a plausible implementation differ. Require it with `@pytest.mark.probe_example("at limit", amount=100)` on a directly collected `@given` test when supported. Check both sides of the limit. For a retry, compare the response and the persisted effect separately. Report the ID, design rule, concrete input, expected result and actual difference. Investigate `unchecked` samples and missing required inputs before declaring success.
 
 For [JUnit XML](references/native-junit.md), use repeated `spec_id` properties and `verify --binding shared` only when a single native case actually verifies every listed ID. See [Go and GoConvey](references/go-test.md), [Java, GoogleTest, Rust, and Node.js](references/native-frameworks.md), and [historical defect comparisons](references/historical-defects.md).
 
@@ -96,6 +98,9 @@ Run `"$probe" version` and `"$probe" capabilities --format json` offline. The al
 | Operation | Capability |
 |---|---|
 | Import native XML | `verify.junit.v1` |
+| Check each returned Hypothesis example and display final counterexamples | `verify.hypothesis.v1` |
+| Require named inputs on a property | `verify.probe-example.v1` |
+| Recheck old counterexamples on the new implementation | `challenge.counterexamples.v1` |
 | Compare builds and check preserved IDs | `challenge.v1`, `challenge.preserve.v1` |
 | Write or check a source lock | `specs.trace-lock.v1` |
 | Export or check required bindings | `cases.plan.v1` |

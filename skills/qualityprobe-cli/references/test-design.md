@@ -16,6 +16,8 @@ Check the actual failure location in the log. When an exception is expected, cap
 
 Derive the invariant and its preconditions from the requirement before choosing a distribution. For coverage, generate a nonempty set of unique IDs, select a subset for evidence, and include duplicates, failures, gaps, and reordered records. Avoid generators that always produce exactly one pass per ID. Compute the expected result independently. For example, use sets to find IDs with evidence and only passing outcomes, compare them with the reported IDs, then check that duplicating the batch leaves the report unchanged.
 
+Use the [property testing guide and runnable refund example](property-testing.md) to pin a boundary, check independent outcomes and recheck a counterexample on a fix. Include empty inputs when valid. Prefer generating valid sequences directly over discarding most attempts. An unchecked branch can hide the only distinguishing value.
+
 Turn minimized Hypothesis counterexamples into fixed regression cases. Review the generated domain, which boundaries actually occurred, and whether failing inputs replay. Multiple generated samples for one requirement still count as one requirement.
 
 ### Action sequences and retries

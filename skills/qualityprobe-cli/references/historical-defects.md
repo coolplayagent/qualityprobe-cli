@@ -50,6 +50,8 @@ Both targets may be local executables or scripts. Invoke their real interface. T
 - Exit 1 covers passes on both sides, skipped cases, case execution errors, or a case set mismatch. If the change touches existing behavior, [use `--preserve`](change-baseline.md#expectations-for-both-builds). All matching named cases for each preserved ID must pass on both sides. Any unmet preservation condition makes a complete experiment exit 1.
 - Exit 2 indicates a collection failure, invalid input, or identical target file contents.
 
+For [Hypothesis properties](property-testing.md#recheck-the-old-failure), check `challenge.counterexamples.v1`. The same case can sample different values on the two builds. Each portable counterexample for the requested ID is supplied to the corresponding node on the new build. Exit 0 also requires a successful comparison for each old input. An input the runner cannot reconstruct or verify gives `UNVERIFIED_COUNTEREXAMPLE` and exit 1. On older builds pin the input in the frozen test and confirm both calls independently.
+
 Every complete experiment has separate `before/` and `after/` archives. The CLI prints their paths. Set `run` to either side and replay it with the same design.
 
 ```sh

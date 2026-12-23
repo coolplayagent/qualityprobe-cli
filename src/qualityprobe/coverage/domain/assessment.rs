@@ -1,5 +1,5 @@
 //! Collect assertions incrementally without retaining a second copy of each shard.
-use super::{Entry, Outcome, Report, Specification};
+use super::{Entry, Outcome, Property, Report, Specification};
 use std::collections::HashMap;
 
 pub(crate) struct Assessment {
@@ -22,9 +22,18 @@ impl Assessment {
                 spec,
                 assertions: Vec::new(),
                 absent: Vec::new(),
+                properties: Vec::new(),
             });
         }
         Ok(Self { entries, positions })
+    }
+
+    fn entry(&mut self, id: &str) -> Result<&mut Entry, String> {
+        let position = self
+            .positions
+            .get(id)
+            .ok_or_else(|| format!("evidence references unknown specification '{id}'"))?;
+        Ok(&mut self.entries[*position])
     }
 
     pub(crate) fn record(
@@ -33,13 +42,12 @@ impl Assessment {
         assertion: String,
         outcome: Outcome,
     ) -> Result<(), String> {
-        let position = self
-            .positions
-            .get(id)
-            .ok_or_else(|| format!("evidence references unknown specification '{id}'"))?;
-        self.entries[*position]
-            .assertions
-            .push((assertion, outcome));
+        self.entry(id)?.assertions.push((assertion, outcome));
+        Ok(())
+    }
+
+    pub(crate) fn record_property(&mut self, id: &str, property: Property) -> Result<(), String> {
+        self.entry(id)?.properties.push(property);
         Ok(())
     }
 
@@ -49,6 +57,9 @@ impl Assessment {
         for entry in &mut self.entries {
             entry.assertions.sort_unstable();
             entry.assertions.dedup();
+            entry
+                .properties
+                .sort_unstable_by(|a, b| a.name.cmp(&b.name));
         }
         Report {
             entries: self.entries,

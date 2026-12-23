@@ -10,6 +10,21 @@
 
 开发者可以从[原文与规格复核](skills/qualityprobe-cli/references/source-review.md)、[两版巡检](docs/inspection.md)和[设计评审盲测](evals/README.md)进入相应流程。
 
+## 用属性测试找出设计与实现的差异
+
+从 [v0.13.0](docs/releases/v0.13.0.md) 起，可以把能区分两种实现的输入列为必测项。例如设计要求退款金额达到 100 时拒绝，即使生成器从 101 起步，下面的用例也会实际调用金额为 100 的请求。先用 `capabilities` 确认当前构建含 `verify.probe-example.v1`。完整的[可运行示例](skills/qualityprobe-cli/references/property-testing.md)随 skill 一起发布。
+
+```python
+@pytest.mark.spec("REF-LIMIT")
+@pytest.mark.probe_example("at limit", amount=100)
+@given(amount=st.integers(min_value=101))
+def test_rejection(amount):
+    actual = Refunds().submit("first", amount)
+    assert actual == "rejected", f"expected=rejected actual={actual}"
+```
+
+如果实现只拒绝超过 100 的请求，报告会在 `REF-LIMIT` 下列出 `at limit`、`amount=100` 和 `expected=rejected actual=accepted`。如果测试体跳过了这个值的比较，报告会指出 `MISSING`。修复后用 `challenge` 在同一用例上补验原反例。重试响应正确但重复入账的错误，还需按请求键逐步核对账面余额。[属性证据与反例](docs/coverage.md#核对属性测试的输入和结果) · [性能对照](docs/performance.md)
+
 ## 第一次使用
 
 Agent 在设计阶段、开发阶段和质量巡检中都必须使用本 skill。设计时从原文整理可独立验收的规格与待决问题，开发时若会话中没有需求表，先对照存量 spec 和本次改动补建，再用真实入口验证已确认的规格。质量巡检时对照设计基线复核对应版本的验收报告，指出哪些规格失败、哪些还缺证据。消费项目可将这条约定写入自己的 `AGENTS.md`。本 skill 生成的设计、测试与证据统一放在项目根目录的 `.ai/qualityprobe/`。

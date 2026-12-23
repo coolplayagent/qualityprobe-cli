@@ -80,6 +80,7 @@ def test_offline_capabilities(tmp_path):
     assert {"runtime.capabilities.v1", "runtime.version.v1", "specs.export.v1", "specs.check.v1",
             "specs.trace.v1", "specs.trace-lock.v1", "verify.pytest.v1", "verify.run-evidence.v1",
             "verify.junit.v1", "verify.binding.single.v1", "verify.binding.shared.v1",
+            "verify.hypothesis.v1", "verify.probe-example.v1", "challenge.counterexamples.v1",
             "coverage.replay.v1", "coverage.evidence.v1", "coverage.legacy-tsv.v1", "challenge.v1", "cases.plan.v1",
             "report.problems-only.v1", "inspect.require-decisions.v1", "challenge.preserve.v1",
             "inspect.baseline.v1", "inspect.implementation.v1", "workspace.artifacts.v1"} <= set(ids)

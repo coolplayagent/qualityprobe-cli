@@ -1,8 +1,9 @@
 //! Read complete, version-bound `JUnit` suites. Suite totals alone cannot establish a case result.
 mod outcome;
+mod property;
 
 use crate::domain::plan::Reconciliation;
-use crate::domain::{Assessment, Binding, Outcome};
+use crate::domain::{Assessment, Binding, Outcome, Property};
 use outcome::{CaseOutcome, PytestDetails};
 use roxmltree::{Document, Node};
 use std::collections::HashSet;
@@ -100,6 +101,8 @@ struct Import<'a> {
     case_ids: Vec<&'a str>,
     identities: HashSet<(&'a str, &'a str)>,
     bindings: Vec<BoundCase<'a>>,
+    // Property diagnostics exist only in the embedded runner's report.
+    properties: Vec<(&'a str, Property)>,
 }
 
 impl<'a> Import<'a> {
@@ -161,6 +164,12 @@ impl<'a> Import<'a> {
         }
         let identity = (class, name);
         let pytest = if self.source == "pytest.xml" {
+            if let Some(property) = property::read(case, name, result.declared)? {
+                for &id in &ids[1..] {
+                    self.properties.push((id, property.clone()));
+                }
+                self.properties.push((ids[0], property));
+            }
             PytestDetails::read(case, name, result.declared)?
         } else {
             PytestDetails::default()
@@ -219,7 +228,13 @@ impl<'a> Import<'a> {
                 first_error = Some((case.identity, error));
             }
         }
-        first_error.map_or(Ok(()), |(_, error)| Err(error))
+        if let Some((_, error)) = first_error {
+            return Err(error);
+        }
+        for (id, property) in self.properties {
+            assessment.record_property(id, property)?;
+        }
+        Ok(())
     }
 
     fn ambiguous_labels(&self) -> bool {
@@ -272,6 +287,7 @@ pub(crate) fn import(
         case_ids: Vec::new(),
         bindings: Vec::new(),
         identities: HashSet::new(),
+        properties: Vec::new(),
     };
     import.suite(root, false)?;
     if !import.has_receipt {

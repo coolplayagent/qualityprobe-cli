@@ -14,6 +14,34 @@ fn spec(id: &str) -> Specification {
 }
 
 #[test]
+fn property_details_are_ordered_without_creating_assertions() {
+    let mut run = Assessment::new(vec![spec("A")]).unwrap();
+    for name in ["test_z", "test_a"] {
+        run.record("A", name.into(), Outcome::Pass).unwrap();
+        run.record_property(
+            "A",
+            Property {
+                name: name.into(),
+                checked: 100,
+                unchecked: 0,
+                first_unchecked: None,
+                examples: Vec::new(),
+                counterexamples: Vec::new(),
+                rechecked: Vec::new(),
+            },
+        )
+        .unwrap();
+    }
+    let report = run.finish();
+    let entry = &report.entries[0];
+    assert_eq!(entry.properties[0].name, "test_a");
+    assert_eq!(entry.properties[1].name, "test_z");
+    assert_eq!(entry.assertions.len(), 2);
+    assert_eq!(report.totals().covered, 1);
+    assert_eq!(report.totals().reached, 1);
+}
+
+#[test]
 fn failure_survives_incomplete_evidence_and_absent_obligations() {
     let mut required = CasePlan::default();
     for id in ["A", "B"] {

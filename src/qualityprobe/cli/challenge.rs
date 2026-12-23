@@ -1,8 +1,7 @@
 //! Compare a changed specification and any preserved specifications.
-use super::{is_value, CliResult, USAGE};
+use super::{is_value, report::show_assertions, CliResult, USAGE};
 use coverage::challenge::{self, Comparison};
 use coverage::design;
-use coverage::domain::Entry;
 use coverage::infrastructure::WORKSPACE;
 use std::ffi::OsString;
 use std::io::Write;
@@ -38,13 +37,6 @@ pub(super) fn run(args: &[OsString], out: &mut impl Write) -> CliResult<u8> {
     show_comparison(&comparison, out)
 }
 
-fn show_assertions(out: &mut impl Write, entry: &Entry, prefix: &str) -> std::io::Result<()> {
-    for (case, outcome) in &entry.assertions {
-        writeln!(out, "  {prefix}{}\t{case}", outcome.name())?;
-    }
-    Ok(())
-}
-
 fn show_comparison(comparison: &Comparison, out: &mut impl Write) -> CliResult<u8> {
     let (before, after) = comparison.target();
     let mut success = comparison.distinguished();
@@ -54,6 +46,15 @@ fn show_comparison(comparison: &Comparison, out: &mut impl Write) -> CliResult<u
         "NOT_DISTINGUISHED"
     };
     writeln!(out, "{verdict}\t{}", before.spec.id)?;
+    if !before.properties.is_empty() || !after.properties.is_empty() {
+        if let Some(source) = &before.spec.source {
+            writeln!(
+                out,
+                "  design\t{} § {}\t{}",
+                source.document, source.section, before.spec.expectation
+            )?;
+        }
+    }
     for (phase, entry) in [("before", before), ("after", after)] {
         let directory = comparison.directory.join(phase);
         writeln!(
@@ -63,6 +64,9 @@ fn show_comparison(comparison: &Comparison, out: &mut impl Write) -> CliResult<u
             directory.display()
         )?;
         show_assertions(out, entry, "")?;
+    }
+    for (case, input) in comparison.unverified_counterexamples() {
+        writeln!(out, "UNVERIFIED_COUNTEREXAMPLE\t{case}\t{input}")?;
     }
     for (before, after, passed) in comparison.preserved() {
         let verdict = if passed { "PRESERVED" } else { "NOT_PRESERVED" };

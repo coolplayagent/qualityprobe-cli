@@ -65,6 +65,67 @@ fn each_shared_id_retains_both_incomplete_outcomes() {
         );
     }
 }
+
+#[test]
+fn property_evidence_follows_shared_bindings_only_in_collector_reports() {
+    let cases = r#"<testcase name="test_cap"><properties>
+        <property name="spec_id" value="B"/>
+        <property name="spec_id" value="A"/>
+        <property name="qualityprobe.property" value="3" unchecked="1" first_unchecked="n=99"/>
+        <property name="qualityprobe.example" value="limit" status="fail" input="n=100"/>
+        <property name="qualityprobe.counterexample" value="n=100" assertion="100 != 99"
+                  arguments="{&quot;n&quot;:100}"/>
+        </properties><failure/></testcase><testcase name="unrelated"/>"#;
+    let report = review("pytest.xml", cases).unwrap();
+    for entry in report.entries {
+        assert_eq!(entry.assertions.len(), 1);
+        assert_eq!(entry.properties.len(), 1);
+        let prop = &entry.properties[0];
+        assert_eq!(prop.name, "test_cap");
+        assert_eq!((prop.checked, prop.unchecked), (3, 1));
+        assert_eq!(prop.first_unchecked.as_deref(), Some("n=99"));
+        assert_eq!(prop.examples[0].label, "limit");
+        assert_eq!(prop.counterexamples[0].input, "n=100");
+        assert_eq!(
+            prop.counterexamples[0].arguments.as_deref(),
+            Some(r#"{"n":100}"#)
+        );
+    }
+    let native = review("native-0.xml", cases).unwrap();
+    assert!(native.entries.iter().all(|e| e.properties.is_empty()));
+}
+
+#[test]
+fn optional_property_evidence_must_agree_with_the_verdict() {
+    let cases = r#"<testcase name="one"><properties>
+            <property name="spec_id" value="A"/>
+            <!-- details -->
+        </properties></testcase><testcase name="other"/>"#;
+    let summary = r#"<property name="qualityprobe.property" value="1" unchecked="0"/>"#;
+    let example =
+        r#"<property name="qualityprobe.example" status="pass" value="min" input="n=1"/>"#;
+    let old = review("pytest.xml", cases).unwrap();
+    assert!(old.entries[0].properties.is_empty());
+    let read = |details: &str| review("pytest.xml", &cases.replace("<!-- details -->", details));
+    assert!(read(&format!("{summary}{example}")).is_ok());
+    for invalid in [
+        example.to_string(),
+        summary.replace("value=\"1\"", "value=\"0\""),
+        summary.replace("unchecked=\"0\"", "unchecked=\"1\""),
+        summary.replace("unchecked=\"0\"", "unchecked=\"-1\""),
+        format!("{summary}{summary}"),
+        format!("{summary}{example}{example}"),
+        format!("{summary}{}", example.replace("pass", "missing")),
+        format!("{summary}{}", example.replace("pass", "fail")),
+        format!("{summary}{}", example.replace("n=1", "n=1&#10;FAIL")),
+        format!(
+            r#"{summary}<property name="qualityprobe.counterexample" value="x" assertion="y"/>"#
+        ),
+    ] {
+        assert!(read(&invalid).is_err(), "{invalid}");
+    }
+}
+
 #[test]
 fn inherited_receipt_does_not_excuse_a_stale_nested_suite() {
     let tests = r#"<testsuite tests="2" skipped="0">

@@ -84,6 +84,19 @@ python3 -m unittest discover -s evals -p 'test_*.py'
 
 预期为 `DISTINGUISHED NATIVE-03` 和 `PRESERVED RUN-02`。查看两侧日志，核实四个异常输入确实触发旧版验收断言失败，三种正常完成写法与错误构建拒绝规则在两侧均保持。单个实验只绑定两个编号，以项目整份设计回放时，其他编号会显示缺测。两个目标已经都包含修复时不应报告成功区分。[性能对照方法](../docs/performance.md)
 
+## 属性测试的误判和性能
+
+[冻结的属性验收](witnesses/property_results.py)可以复核提交 `68e9666` 上的两类问题。生成数据时的自检通过和失败都不能充当业务结果。静默执行的属性失败也应保留最终输入。使用同一个消费项目脚本，通过 `QUALITYPROBE_TARGET` 选择 CLI。两侧还要保持普通占位断言和真实比较的原有判定。以下变量指向本机解压的两份 CLI，`after` 指向支持属性采集的构建。用包含 pytest 与 Hypothesis 的解释器运行。
+
+```sh
+for id in RUN-03 RUN-01; do
+  "$after" challenge "$id" docs/specs evals/witnesses/property_results.py \
+    "$before" "$after" --preserve RUN-08 --artifacts .ai/qualityprobe/contrast
+done
+```
+
+预期两次都能区分新旧实现，并保留 RUN-08。打开两侧的 `pytest.log`，核对旧侧失败位置是生成器结果分类或缺少 `amount=721`。另用[等工作量脚本](benchmark_properties.py)测量短属性、多步比较和反例缩减。脚本逐次比对参数及断言次数，核对每份固定批次的离线报告。复跑说明和环境见[性能测量](../docs/performance.md)。
+
 ## 交错读写验收批次
 
 用[并发检查脚本](publication_check.py)验证多次验收的批次归属。使用支持 `verify.run-evidence.v1`、`coverage.evidence.v1` 和 `cases.plan.v1` 的 CLI，`probe` 为程序绝对路径。Python 只需标准库。

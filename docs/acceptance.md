@@ -37,7 +37,7 @@ build_id="local-$(sha256sum "$probe" | cut -d ' ' -f 1)"
 bash packaging/verify_skill.sh "$probe" "$build_id"
 ```
 
-[验收脚本](../packaging/verify_skill.sh)会设定 `QUALITYPROBE_CLI`，执行 `specs export`、`specs check` 和带清单的 `verify`。它从本次诊断中取出[固定批次索引](coverage.md#按固定批次索引复核)，对照 `coverage` 的退出码和完整报告，用 `inspect` 核对同版设计、构建标识和必测范围。最后核对顶层指针仍指向这批结果。当前源码基线预期 `Coverage: 61/61`、`Reach: 61/61` 和 `Required bindings present: 74/74`。同版巡检只证明本批与给定输入匹配，版本变化需另用[两份设计](inspection.md)检查。
+[验收脚本](../packaging/verify_skill.sh)会设定 `QUALITYPROBE_CLI`，执行 `specs export`、`specs check` 和带清单的 `verify`。它从本次诊断中取出[固定批次索引](coverage.md#按固定批次索引复核)，对照 `coverage` 的退出码和完整报告，用 `inspect` 核对同版设计、构建标识和必测范围。最后核对顶层指针仍指向这批结果。当前源码基线预期 `Coverage: 75/75`、`Reach: 75/75` 和 `Required bindings present: 97/97`。同版巡检只证明本批与给定输入匹配，版本变化需另用[两份设计](inspection.md)检查。
 
 仓库自验使用[审定的清单](../tests/qualityprobe/case-plan.tsv)。保留 `tests/qualityprobe/` 这一相对路径，它是这里的 pytest 用例身份的一部分。新增、改名或移除具名用例时，逐项复核原有场景、参数和编号，说明被替代或取消的依据。可用下列命令检查增量，避免直接用实收清单改写审核结果。
 
@@ -50,13 +50,15 @@ diff -u tests/qualityprobe/case-plan.tsv .ai/qualityprobe/proposed.tsv
 
 IMPL-01 至 IMPL-06 核对实现盘点、代码摘录、归属与实测结果。IMPL-07 从解压包运行退款示例，核实边界冲突、通知副作用与补测后的失败。SPEC-05 从解压包读取暂停沙箱示例，验收只测返回码时能否看到缺测的暂停状态。SPEC-06 从包内读取开发补表示例，核对存量约束、修复要求和待裁决行为的验收结果。[验收基线](specs/qualityprobe.spec.md)
 
+PROP-01 至 PROP-14 检查属性采集、具名输入、反例补验和[随包退款示例](../skills/qualityprobe-cli/references/property-testing.md)。[采集测试](../tests/qualityprobe/test_properties.py)在两个实现上改变自然抽样的输入，核对新侧是否实际执行过旧反例。[示例测试](../tests/qualityprobe/test_property_guide.py)分别引入单项错误，再用两种合规实现复核。COV-01 另以独立结果集合检查重复及乱序的原生报告。
+
 ## GitHub Actions 交付什么
 
 PR 和推送到 main 的提交在 Linux 上运行 Bazel 测试，并从解压的 skill 执行完整验收与回放。发布任务对四平台包使用同一验收脚本，将 Git 提交 SHA 写入验收归档的 `revision.txt`。[提交检查](../.github/workflows/test.yml)
 
 | 阶段 | 验收内容 |
 |---|---|
-| 原生构建 | Linux 和 Windows 各在 x86_64、ARM64 runner 上构建 CLI。用两条规格的夹具导入原生报告并运行 Python 属性测试，预期两项指标均为 1/2，两个必测绑定均已收到，退出码为 1。离线回放相同，问题视图保留缺失项。 |
+| 原生构建 | Linux 和 Windows 各在 x86_64、ARM64 runner 上构建 CLI。用两条规格的夹具导入原生报告并运行 Python 属性测试，预期两项指标均为 1/2，两个必测绑定均已收到，具名输入 `duplicate receipts` 通过，退出码为 1。离线回放相同，问题视图保留缺失项。 |
 | 汇总打包 | 下载四个 runner 的产物，组装成只有 `qualityprobe-cli/` 一个顶层目录的 skill 包。检查解压后的 skill 文本，发现中文时指出文件和行号并停止发布。检查每个原生文件的 CPU 架构、可执行权限和字节一致性，然后从解压目录运行项目自身的完整验收。 |
 | 标签发布 | 将 skill 包、验收证据包和 `SHA256SUMS` 上传到同一 GitHub Release，再部署同版本的 Pages 报告。重试已有发布时，从已发布的证据包读取报告，保持页面与下载内容一致。 |
 
@@ -68,11 +70,11 @@ PR 和推送到 main 的提交在 Linux 上运行 Bazel 测试，并从解压的
 
 从 v0.11.0 起，验收包附带审核用的 `tests/qualityprobe/case-plan.tsv` 与同版 `.ai/qualityprobe/inspection.txt`。复核时从对应提交或另存的审核记录取得独立清单，核对构建和固定批次，再逐字比较验收报告和巡检记录。
 
-选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.12.1` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
+选定**同一标签**下的 CLI、证据包及校验和。下面以 `v0.13.0` 为例，在 Linux x86_64 上使用 GitHub CLI 下载。下载完成后的校验和复核可断网执行。旧版本的证据由该标签内的 CLI 解释。[Release 文件](https://github.com/coolplayagent/qualityprobe-cli/releases)
 
 ```sh
 set -eu
-tag=v0.12.1
+tag=v0.13.0
 repo=coolplayagent/qualityprobe-cli
 dist=$(mktemp -d)
 sha=$(gh api "repos/$repo/commits/$tag" --jq .sha)

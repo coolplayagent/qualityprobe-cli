@@ -31,10 +31,36 @@ impl Comparison {
         })
     }
 
+    /// A passing node alone cannot show that a stochastic test tried an old failure.
+    pub fn unverified_counterexamples(&self) -> impl Iterator<Item = (&str, &str)> {
+        let (before, after) = self.target();
+        before.properties.iter().flat_map(move |case| {
+            let current = after
+                .properties
+                .binary_search_by_key(&case.name.as_str(), |p| p.name.as_str())
+                .ok()
+                .map(|index| &after.properties[index]);
+            case.counterexamples.iter().filter_map(move |example| {
+                let matched =
+                    current
+                        .zip(example.arguments.as_ref())
+                        .is_some_and(|(property, input)| {
+                            property.rechecked.contains(input)
+                                || property
+                                    .counterexamples
+                                    .iter()
+                                    .any(|other| other.arguments.as_ref() == Some(input))
+                        });
+                (!matched).then_some((case.name.as_str(), example.input.as_str()))
+            })
+        })
+    }
+
     pub fn distinguished(&self) -> bool {
         let (before, after) = self.target();
         before.status() == Status::Fail
             && after.status() == Status::Pass
+            && self.unverified_counterexamples().next().is_none()
             && before.assertions.len() == after.assertions.len()
             && before.assertions.iter().zip(&after.assertions).all(
                 |((name, outcome), (new_name, _))| {
@@ -117,7 +143,12 @@ pub fn run(
         .map_err(|e| e.to_string())?;
     let frozen = experiment.path().join("test_witness.py");
     fs::write(&frozen, &source).map_err(|e| e.to_string())?;
-    let evaluate = |phase, target: &Path, revision: &str, specs| -> Result<Report, String> {
+    let evaluate = |phase,
+                    target: &Path,
+                    revision: &str,
+                    specs,
+                    recheck: Option<&Entry>|
+     -> Result<Report, String> {
         let dir = experiment.path().join(phase);
         fs::create_dir(&dir).map_err(|e| e.to_string())?;
         let inputs = RunInputs {
@@ -127,6 +158,7 @@ pub fn run(
             revision,
             binding: Binding::Single,
             target: Some(target),
+            recheck,
             case_plan: None,
         };
         let (report, _) = capture(specs, &dir, &inputs)?;
@@ -138,8 +170,14 @@ pub fn run(
         Ok(report)
     };
     // Both archives keep the entire design, including unrelated specifications.
-    let before = evaluate("before", &before, &revisions[0], specs.clone())?;
-    let after = evaluate("after", &after, &revisions[1], specs)?;
+    let before = evaluate("before", &before, &revisions[0], specs.clone(), None)?;
+    let after = evaluate(
+        "after",
+        &after,
+        &revisions[1],
+        specs,
+        Some(&before.entries[target]),
+    )?;
     Ok(Comparison {
         before,
         after,

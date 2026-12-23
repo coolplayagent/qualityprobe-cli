@@ -84,12 +84,40 @@ pub enum Status {
     Missing,
 }
 
+/// Details for one pytest node. Samples never create additional bindings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Property {
+    pub name: String,
+    pub checked: usize,
+    pub unchecked: usize,
+    pub first_unchecked: Option<String>,
+    pub examples: Vec<RequiredExample>,
+    pub counterexamples: Vec<Counterexample>,
+    pub rechecked: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RequiredExample {
+    pub label: String,
+    pub input: String,
+    pub status: Status,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Counterexample {
+    pub input: String,
+    pub assertion: String,
+    /// Opaque, lossless generated arguments. Display text is never executed.
+    pub arguments: Option<String>,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Entry {
     pub spec: Specification,
     /// Sorted and de-duplicated by Assessment after the last shard.
     pub assertions: Vec<(String, Outcome)>,
     pub absent: Vec<String>,
+    pub properties: Vec<Property>,
 }
 
 impl Entry {

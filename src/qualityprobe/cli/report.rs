@@ -1,7 +1,43 @@
 //! The same report format is used by verify, coverage and inspect.
-use coverage::domain::{Report, Status, Totals};
+use coverage::domain::{Entry, Report, Status, Totals};
 use std::io::{self, Write};
 use std::path::Path;
+
+pub(super) fn show_assertions(out: &mut impl Write, entry: &Entry, prefix: &str) -> io::Result<()> {
+    for (case, outcome) in &entry.assertions {
+        writeln!(out, "  {prefix}{}\t{case}", outcome.name())?;
+    }
+    for property in &entry.properties {
+        writeln!(
+            out,
+            "  {prefix}property\tpytest.xml {}\tchecked={}\tunchecked={}",
+            property.name, property.checked, property.unchecked
+        )?;
+        if let Some(input) = &property.first_unchecked {
+            writeln!(out, "  {prefix}unchecked\t{input}")?;
+        }
+        for example in &property.examples {
+            let status = match example.status {
+                Status::Pass => "PASS",
+                Status::Fail => "FAIL",
+                Status::Missing => "MISSING",
+            };
+            writeln!(
+                out,
+                "  {prefix}example\t{status}\t{}\t{}",
+                example.label, example.input
+            )?;
+        }
+        for example in &property.counterexamples {
+            writeln!(out, "  {prefix}counterexample\t{}", example.input)?;
+            writeln!(out, "  {prefix}assertion\t{}", example.assertion)?;
+        }
+        if !property.rechecked.is_empty() {
+            writeln!(out, "  {prefix}rechecked\t{}", property.rechecked.len())?;
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn print_report(
     report: &Report,
@@ -48,9 +84,7 @@ pub(super) fn print_report(
         for case in &entry.absent {
             writeln!(out, "  absent\t{case}")?;
         }
-        for (assertion, outcome) in &entry.assertions {
-            writeln!(out, "  {}\t{assertion}", outcome.name())?;
-        }
+        show_assertions(out, entry, "")?;
     }
     Ok(totals)
 }

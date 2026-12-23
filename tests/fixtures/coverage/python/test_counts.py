@@ -9,6 +9,7 @@ from hypothesis import given, settings, strategies as st
 
 
 @pytest.mark.spec("A")
+@pytest.mark.probe_example("duplicate receipts", ids=[2, 1, 1])
 @settings(max_examples=20, deadline=None)
 @given(st.lists(st.integers(1, 9), min_size=1, max_size=15))
 def test_duplicate_and_reordered_receipts(ids):

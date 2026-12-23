@@ -1,6 +1,6 @@
 //! Publish a run only after its archived inputs reproduce the live verdict.
 use crate::domain::plan::{CasePlan, Reconciliation};
-use crate::domain::{Assessment, Binding, Report, Specification};
+use crate::domain::{Assessment, Binding, Entry, Report, Specification};
 use crate::infrastructure::archive::{self, Sources};
 use crate::infrastructure::{design, digest, junit, plan, pytest, snapshot_rows};
 use std::fs;
@@ -45,6 +45,7 @@ pub fn verify(
         revision,
         binding,
         target: None,
+        recheck: None,
         case_plan,
     };
     let (report, seal) = capture(specs, dir, &inputs)?;
@@ -65,6 +66,7 @@ pub(crate) struct RunInputs<'a> {
     pub revision: &'a str,
     pub binding: Binding,
     pub target: Option<&'a Path>,
+    pub recheck: Option<&'a Entry>,
     pub case_plan: Option<&'a Path>,
 }
 
@@ -100,7 +102,14 @@ pub(crate) fn capture(
             let frozen = fs::read(path).map_err(|e| e.to_string())?;
             sources.write("witness-test.py", &frozen)?;
         }
-        pytest::run(path, dir, inputs.artifacts, revision, inputs.target)?;
+        pytest::run(
+            path,
+            dir,
+            inputs.artifacts,
+            revision,
+            inputs.target,
+            inputs.recheck,
+        )?;
         sources.include("pytest.xml")?;
         sources.include("pytest.log")?;
     }

@@ -90,6 +90,39 @@ def verify(root, source, *files, plan=None, code=0, extra=()):
     return live
 
 
+@pytest.mark.spec("COV-01")
+@pytest.mark.probe_example("mixed verdicts", records=[
+    ("A", ""), ("A", "failure"), ("B", ""), ("B", "skipped"), ("C", "error")])
+@settings(max_examples=16, derandomize=True, deadline=None)
+@example(records=[])
+@example(records=[("A", ""), ("B", ""), ("C", "")])
+@given(records=st.lists(st.tuples(st.sampled_from("ABC"),
+                                  st.sampled_from(["", "failure", "error", "skipped"])), max_size=12))
+def test_duplicate_and_reordered_shards_match_the_outcome_sets(records):
+    # Independently derive each verdict from sets of observed outcomes. Missing
+    # IDs, a failed case alongside a pass and an interrupted run differ.
+    outcomes = {key: {result for spec, result in records if key == spec} for key in "ABC"}
+    expected = {key: "FAIL" if "failure" in seen else "PASS" if seen == {""} else "MISSING"
+                for key, seen in outcomes.items()}
+    covered = list(expected.values()).count("PASS")
+    reached = sum(bool(seen & {"", "failure"}) for seen in outcomes.values())
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        source = design(root, *"ABC")
+        cases = [(spec, "ledger", f"check-{i}", result) for i, (spec, result) in enumerate(records)]
+        original = report(root, "original.xml", *cases)
+        shuffled = report(root, "shuffled.xml", *reversed(cases))
+        code = int(covered < 3)
+        one = verify(root, source, original, code=code)
+        assert verify(root, source, shuffled, code=code) == one
+        repeated = verify(root, source, shuffled, original, code=code)
+        for output in (one, repeated):
+            assert output.startswith(f"Coverage: {covered}/3\nReach: {reached}/3\n")
+            actual = [line.split("\t")[:2] for line in output.splitlines()
+                      if line.startswith(("PASS\t", "FAIL\t", "MISSING\t"))]
+            assert actual == [[expected[spec], spec] for spec in "ABC"]
+
+
 @pytest.mark.spec("PLAN-01")
 def test_export_retains_missing_and_incomplete_cases_and_rejects_bad_archives(tmp_path):
     source = design(tmp_path, "A")

@@ -83,9 +83,13 @@ def test_conflicts_and_pending_behaviors_block_green_evidence(tmp_path):
         (SMALL + LARGE + ALERT, LINKS + PENDING,
          "IMPLEMENTATION_PENDING\talert\tC-Q\tnotify.py:L1\tSend notification"),
     ]:
-        result = run(tmp_path, *args, *review(tmp_path, items, links), code=1)
-        assert expected in result and "Implementation links: 2/2" in result
-        assert "Coverage: 2/2\nReach: 2/2" in result and "MISSING_IMPLEMENTATION" not in result
+        flags = review(tmp_path, items, links)
+        target, expectation = ("C-Q", "Notify?") if PENDING in links else ("B", "Reject from 100")
+        for view in ([], ["--problems-only"]):
+            result = run(tmp_path, *args, *flags, *view, code=1)
+            assert f"{expected}\n  design\t{target}\tcontract.spec.md § Product\t{expectation}" in result
+            assert "Implementation links: 2/2" in result
+            assert "Coverage: 2/2\nReach: 2/2" in result and "MISSING_IMPLEMENTATION" not in result
 
 
 @pytest.mark.spec("IMPL-04")

@@ -3,7 +3,10 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "coverage",
     srcs = glob(["**/*.rs"]),
-    compile_data = ["infrastructure/pytest_runner.py"],
+    compile_data = [
+        "infrastructure/probe_properties.py",
+        "infrastructure/pytest_runner.py",
+    ],
     crate_root = "lib.rs",
     deps = ["@crates//:pulldown-cmark", "@crates//:roxmltree", "@crates//:sha2", "@crates//:tempfile"],
     edition = "2021",

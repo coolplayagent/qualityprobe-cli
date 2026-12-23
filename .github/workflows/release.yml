@@ -91,6 +91,7 @@ jobs:
           if ($LASTEXITCODE -ne 1 -or $live[0] -ne "Coverage: 1/2" -or $live[1] -ne "Reach: 1/2") { throw "Unexpected live report: $live" }
           if ($live -cnotcontains "Required bindings present: 2/2") { throw "Missing required case: $live" }
           if (-not ($live -match "pass.*pytest.xml.*test_duplicate_and_reordered_receipts")) { throw "Python property evidence missing" }
+          if ($live -cnotcontains "  example`tPASS`tduplicate receipts`tids=[2, 1, 1]") { throw "Required property input missing" }
           $replay = & $probe coverage --design $fixture
           if ($LASTEXITCODE -ne 1 -or (Compare-Object $live $replay -SyncWindow 0)) { throw "Native evidence replay differs" }
           $inspected = & $probe inspect $fixture $fixture --revision fixture-v1 --case-plan $plan --require-decisions --problems-only

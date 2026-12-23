@@ -62,7 +62,15 @@ flowchart LR
 
 默认每个具名用例关联一个规格。历史缺陷实验使用 `challenge`，为同一份冻结测试传入两个目标文件，把两侧归档保存在 `.ai/qualityprobe/challenges/`。正常验收只发布到 `.ai/qualityprobe/runs/`。[历史缺陷对照方法](../skills/qualityprobe-cli/references/historical-defects.md)
 
-一个属性测试即使生成数百个样本，也只影响其绑定的规格。计数、状态和退出码的完整定义见[报告口径](coverage.md)。
+属性样本从生成到归档分三步。
+
+1. [内嵌运行器](../src/qualityprobe/coverage/infrastructure/pytest.rs)在本批临时目录展开采集模块，避免把 Python 源码塞进进程参数。辅助模块放在测试目录，避免进入 Hypothesis 的业务常量采样范围。普通 pytest 用例无需依赖 Hypothesis。
+2. [属性采集器](../src/qualityprobe/coverage/infrastructure/probe_properties.py)按节点临时包装 [Hypothesis 的 `inner_test`](https://hypothesis.readthedocs.io/en/latest/reference/api.html#custom-function-execution)，在调用前记录有界参数快照，正常返回后统计有效比较。遇到业务失败时从最终异常对应的调用取反例。测试体与显式样本表在节点结束时还原。生成器、fixture 和产品内部的自检不提供业务证据。
+3. [pytest 证据导入](../src/qualityprobe/coverage/infrastructure/junit/property.rs)只解释内嵌采集器的扩展字段。领域层按规格和具名节点保存摘要、缺口和最终反例，原生 JUnit 保持原有含义。[对照实验](../src/qualityprobe/coverage/application/challenge.rs)把目标编号可重建的参数交给新侧同名节点，核对原反例是否确实通过比较。离线复核只读归档。
+
+一个属性测试即使生成数百个样本，也只影响其绑定的规格。计数、状态和退出码的完整定义见[报告口径](coverage.md#核对属性测试的输入和结果)。
+
+Hypothesis 可能合并同一行的显式失败，或在后续跳过时只报告跳过。采集器在执行期间保留实际发生的显式比较，再按原有的断言来源规则核对。生成样本仅从最终异常提取失败，避免把缩减中间步骤当成新的反例。显式阶段的识别还依赖 Hypothesis 执行栈，无法确认时按未核验处理。升级 pytest 或 Hypothesis 后应复跑[同一断言多输入、跳过、参数顺序与插件兼容性检查](../tests/qualityprobe/test_properties.py)。
 
 ## 源码与发布包
 
